@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -35,30 +36,30 @@ export function isTyping(target: EventTarget | null): boolean {
 @Component({
   selector: 'app-reviews',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, DatePipe, DecimalPipe, GraviteBadge, Icon],
+  imports: [TPipe, RouterLink, DatePipe, DecimalPipe, GraviteBadge, Icon],
   host: { '(document:keydown)': 'onKey($event)' },
   template: `
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>Revues</h1>
-          <p>Chaque pull request analysée, avec son verdict et son coût.</p>
+          <h1>{{ 'Revues' | t }}</h1>
+          <p>{{ 'Chaque pull request analysée, avec son verdict et son coût.' | t }}</p>
         </div>
         <button type="button" class="btn" [disabled]="exporting()" (click)="exportCsv()">
           <app-icon name="arrowRight" [size]="16" />
-          {{ exporting() ? 'Export…' : 'Exporter (CSV)' }}
+          {{ (exporting() ? 'Export…' : 'Exporter (CSV)') | t }}
         </button>
       </div>
 
       <div class="toolbar">
         <label class="search">
           <app-icon name="filter" [size]="16" />
-          <span class="sr">Rechercher un dépôt ou une PR</span>
+          <span class="sr">{{ 'Rechercher un dépôt ou une PR' | t }}</span>
           <input
             #search
             class="input"
             type="search"
-            placeholder="Dépôt ou n° de PR"
+            [placeholder]="'Dépôt ou n° de PR' | t"
             [value]="q()"
             (input)="onSearch($event)"
             (keydown.escape)="clearSearch()"
@@ -66,7 +67,7 @@ export function isTyping(target: EventTarget | null): boolean {
           />
           <kbd class="key" aria-hidden="true">/</kbd>
         </label>
-        <div class="chips" role="group" aria-label="Période">
+        <div class="chips" role="group" [attr.aria-label]="'Période' | t">
           @for (p of periods; track p.value) {
             <button
               type="button"
@@ -74,19 +75,19 @@ export function isTyping(target: EventTarget | null): boolean {
               [attr.aria-pressed]="periode() === p.value"
               (click)="setPeriod(p.value)"
             >
-              {{ p.label }}
+              {{ p.label | t }}
             </button>
           }
         </div>
       </div>
-      <div class="chips" role="group" aria-label="Filtrer par gravité">
+      <div class="chips" role="group" [attr.aria-label]="'Filtrer par gravité' | t">
         <button
           type="button"
           class="chip"
           [attr.aria-pressed]="gravite() === ''"
           (click)="setGravite('')"
         >
-          Toutes gravités
+          {{ 'Toutes gravités' | t }}
         </button>
         @for (g of gravites; track g) {
           <button
@@ -100,33 +101,33 @@ export function isTyping(target: EventTarget | null): boolean {
         }
       </div>
       <p id="hint" class="muted small">
-        Raccourci : <kbd>/</kbd> pour rechercher, <kbd>Échap</kbd> pour effacer.
+        {{ 'Raccourci :' | t }} <kbd>/</kbd> {{ 'pour rechercher,' | t }} <kbd>{{ 'Échap' | t }}</kbd> {{ 'pour effacer.' | t }}
       </p>
 
       <section class="card" aria-live="polite">
         @if (reviews.error()) {
-          <p class="empty error" role="alert">Chargement impossible ({{ status() }}).</p>
+          <p class="empty error" role="alert">{{ 'Chargement impossible ({s}).' | t: { s: status() } }}</p>
         } @else if (reviews.isLoading() && !reviews.hasValue()) {
           <div class="card-body"><div class="skeleton" style="height: 220px"></div></div>
         } @else if (rows().length === 0) {
           <div class="empty">
-            <p><strong>Aucune revue pour ces filtres.</strong></p>
-            <p>Élargissez la période ou effacez la recherche.</p>
+            <p><strong>{{ 'Aucune revue pour ces filtres.' | t }}</strong></p>
+            <p>{{ 'Élargissez la période ou effacez la recherche.' | t }}</p>
           </div>
         } @else {
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Pull request</th>
-                  <th>Gravité max.</th>
-                  <th>Check</th>
-                  <th class="num">Vrais</th>
-                  <th class="num">À vérifier</th>
-                  <th class="num">Écartées</th>
-                  <th class="num">Durée</th>
-                  <th class="num">Coût</th>
-                  <th>Date</th>
+                  <th>{{ 'Pull request' | t }}</th>
+                  <th>{{ 'Gravité max.' | t }}</th>
+                  <th>{{ 'Check' | t }}</th>
+                  <th class="num">{{ 'Vrais' | t }}</th>
+                  <th class="num">{{ 'À vérifier' | t }}</th>
+                  <th class="num">{{ 'Écartées' | t }}</th>
+                  <th class="num">{{ 'Durée' | t }}</th>
+                  <th class="num">{{ 'Coût' | t }}</th>
+                  <th>{{ 'Date' | t }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -141,9 +142,9 @@ export function isTyping(target: EventTarget | null): boolean {
                     <td><app-gravite [value]="r.graviteMax" /></td>
                     <td>
                       @if (r.bloquante) {
-                        <span class="status fail">Bloquante</span>
+                        <span class="status fail">{{ 'Bloquante' | t }}</span>
                       } @else {
-                        <span class="status ok">OK</span>
+                        <span class="status ok">{{ 'OK' | t }}</span>
                       }
                     </td>
                     <td class="num">{{ r.vraisProblemes }}</td>
@@ -159,9 +160,9 @@ export function isTyping(target: EventTarget | null): boolean {
               </tbody>
             </table>
           </div>
-          <nav class="pager" aria-label="Pages de résultats">
+          <nav class="pager" [attr.aria-label]="'Pages de résultats' | t">
             <span class="muted small"
-              >Revues {{ page() * pageSize + 1 }} à {{ page() * pageSize + rows().length }}</span
+              >{{ 'Revues {a} à {b}' | t: { a: page() * pageSize + 1, b: page() * pageSize + rows().length } }}</span
             >
             <div class="pager-btns">
               <button
@@ -170,7 +171,7 @@ export function isTyping(target: EventTarget | null): boolean {
                 [disabled]="page() === 0"
                 (click)="page.set(page() - 1)"
               >
-                <app-icon name="arrowLeft" [size]="16" /> Précédentes
+                <app-icon name="arrowLeft" [size]="16" /> {{ 'Précédentes' | t }}
               </button>
               <button
                 type="button"
@@ -178,7 +179,7 @@ export function isTyping(target: EventTarget | null): boolean {
                 [disabled]="!hasNext()"
                 (click)="page.set(page() + 1)"
               >
-                Suivantes <app-icon name="arrowRight" [size]="16" />
+                {{ 'Suivantes' | t }} <app-icon name="arrowRight" [size]="16" />
               </button>
             </div>
           </nav>
@@ -361,14 +362,14 @@ export class ReviewsPage {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'pr-sentinel-revues.csv';
+        a.download = t('pr-sentinel-revues.csv');
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.exporting.set(false);
       },
       error: () => {
         this.exporting.set(false);
-        this.exportError.set('Export impossible pour le moment. Réessayez.');
+        this.exportError.set(t('Export impossible pour le moment. Réessayez.'));
       },
     });
   }

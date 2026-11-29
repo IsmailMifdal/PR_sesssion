@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
@@ -11,26 +12,25 @@ import { ApiService } from '../api.service';
 import { isTyping } from './reviews.page';
 
 const DECISION: Record<string, { label: string; cls: string }> = {
-  VRAI_PROBLEME: { label: 'Vrai problème', cls: 'd-issue' },
-  A_VERIFIER: { label: 'À vérifier', cls: 'd-check' },
-  FAUX_POSITIF: { label: 'Fausse alerte', cls: 'd-fp' },
+  VRAI_PROBLEME: { label: t('Vrai problème'), cls: 'd-issue' },
+  A_VERIFIER: { label: t('À vérifier'), cls: 'd-check' },
+  FAUX_POSITIF: { label: t('Fausse alerte'), cls: 'd-fp' },
 };
 
 @Component({
   selector: 'app-review-detail',
   host: { '(document:keydown)': 'onKey($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, DecimalPipe, PercentPipe, DatePipe, GraviteBadge, Icon],
+  imports: [TPipe, RouterLink, DecimalPipe, PercentPipe, DatePipe, GraviteBadge, Icon],
   template: `
     <div class="page">
-      <a routerLink="/console/revues" class="back"><app-icon name="arrowLeft" [size]="16" /> Revues</a>
+      <a routerLink="/console/revues" class="back"><app-icon name="arrowLeft" [size]="16" /> {{ 'Revues' | t }}</a>
 
       @if (demo()) {
-        <div class="demo-note" role="note"><app-icon name="spark" [size]="16" /> Exemple de revue, avec des données fictives :
-          voici ce que PR Sentinel publie sur une pull request.</div>
+        <div class="demo-note" role="note"><app-icon name="spark" [size]="16" /> {{ 'Exemple de revue, avec des données fictives : voici ce que PR Sentinel publie sur une pull request.' | t }}</div>
       }
       @if (failed()) {
-        <div class="card empty error" role="alert">Revue introuvable.</div>
+        <div class="card empty error" role="alert">{{ 'Revue introuvable.' | t }}</div>
       } @else if (data(); as d) {
         <div class="page-head">
           <div>
@@ -39,41 +39,40 @@ const DECISION: Record<string, { label: string; cls: string }> = {
               · {{ statut(d.revue.statut) }}</p>
           </div>
           <div class="head-actions">
-            @if (d.revue.bloquante) { <span class="status fail">Check en échec</span> } @else { <span class="status ok">Check réussi</span> }
+            @if (d.revue.bloquante) { <span class="status fail">{{ 'Check en échec' | t }}</span> } @else { <span class="status ok">{{ 'Check réussi' | t }}</span> }
             @if (!demo()) {
               <a class="btn" [href]="prUrl(d.revue.depot, d.revue.pr)" target="_blank" rel="noopener noreferrer">
-                Voir sur GitHub <app-icon name="external" [size]="15" /></a>
+                {{ 'Voir sur GitHub' | t }} <app-icon name="external" [size]="15" /></a>
             }
           </div>
         </div>
 
         @if (d.revue.bloquante) {
-          <div class="banner" role="status"><app-icon name="alert" /> Faille critique détectée : le check run bloque la fusion
-            tant qu'elle n'est pas corrigée.</div>
+          <div class="banner" role="status"><app-icon name="alert" /> {{ "Faille critique détectée : le check run bloque la fusion tant qu'elle n'est pas corrigée." | t }}</div>
         }
 
         <div class="card strip">
-          <div><span class="label">Alertes</span><span class="v">{{ d.revue.alertes }}</span></div>
-          <div><span class="label">Vrais problèmes</span><span class="v">{{ d.revue.vraisProblemes }}</span></div>
-          <div><span class="label">À vérifier</span><span class="v">{{ d.revue.aVerifier }}</span></div>
-          <div><span class="label">Écartées</span><span class="v">{{ d.revue.fauxPositifs }}</span></div>
-          <div><span class="label">Durée</span><span class="v">{{ d.revue.dureeS === null ? '—' : (d.revue.dureeS | number: '1.0-0') + ' s' }}</span></div>
-          <div><span class="label">Coût</span><span class="v">{{ d.revue.coutUsd | number: '1.4-4' }} $</span>
-            <span class="muted small">{{ d.revue.tokens | number }} jetons</span></div>
+          <div><span class="label">{{ 'Alertes' | t }}</span><span class="v">{{ d.revue.alertes }}</span></div>
+          <div><span class="label">{{ 'Vrais problèmes' | t }}</span><span class="v">{{ d.revue.vraisProblemes }}</span></div>
+          <div><span class="label">{{ 'À vérifier' | t }}</span><span class="v">{{ d.revue.aVerifier }}</span></div>
+          <div><span class="label">{{ 'Écartées' | t }}</span><span class="v">{{ d.revue.fauxPositifs }}</span></div>
+          <div><span class="label">{{ 'Durée' | t }}</span><span class="v">{{ d.revue.dureeS === null ? '—' : (d.revue.dureeS | number: '1.0-0') + ' s' }}</span></div>
+          <div><span class="label">{{ 'Coût' | t }}</span><span class="v">{{ d.revue.coutUsd | number: '1.4-4' }} $</span>
+            <span class="muted small">{{ '{n} jetons' | t: { n: (d.revue.tokens | number) ?? '0' } }}</span></div>
         </div>
 
-        <div class="chips" role="group" aria-label="Filtrer les alertes">
+        <div class="chips" role="group" [attr.aria-label]="'Filtrer les alertes' | t">
           @for (f of filters; track f.value) {
             <button type="button" class="chip" [attr.aria-pressed]="filter() === f.value" (click)="filter.set(f.value)">
-              {{ f.label }} <span class="count">{{ count(d.alertes, f.value) }}</span></button>
+              {{ f.label | t }} <span class="count">{{ count(d.alertes, f.value) }}</span></button>
           }
         </div>
 
-        <p class="muted keys">Raccourcis : <kbd>j</kbd> alerte suivante, <kbd>k</kbd> alerte précédente.</p>
+        <p class="muted keys">{{ 'Raccourcis :' | t }} <kbd>j</kbd> {{ 'alerte suivante,' | t }} <kbd>k</kbd> {{ 'alerte précédente.' | t }}</p>
         <div class="findings">
           @for (a of visible(); track a.id) {
             <article class="card finding" [class]="'card finding ' + sevClass(a)" tabindex="-1" [attr.data-i]="$index"
-                     [attr.aria-label]="'Alerte ' + ($index + 1) + ' sur ' + visible().length">
+                     [attr.aria-label]="'Alerte {i} sur {n}' | t: { i: $index + 1, n: visible().length }">
               <header>
                 <div class="f-title">
                   <app-gravite [value]="a.verdict?.gravite ?? null" />
@@ -81,62 +80,62 @@ const DECISION: Record<string, { label: string; cls: string }> = {
                 </div>
                 @if (!demo() && lineUrl(d.revue.depot, d.revue.commit, a.fichier, a.ligne); as url) {
                   <a class="mono loc" [href]="url" target="_blank" rel="noopener noreferrer"
-                     title="Ouvrir cette ligne sur GitHub, au commit analysé">{{ a.fichier }}{{ a.ligne ? ':' + a.ligne : '' }}
+                     [title]="'Ouvrir cette ligne sur GitHub, au commit analysé' | t">{{ a.fichier }}{{ a.ligne ? ':' + a.ligne : '' }}
                     <app-icon name="external" [size]="13" /></a>
                 } @else {
                   <span class="mono loc">{{ a.fichier }}{{ a.ligne ? ':' + a.ligne : '' }}</span>
                 }
               </header>
-              <p class="rule muted"><span class="mono">{{ a.outil }}</span> · <span class="mono">{{ a.regle }}</span> · sévérité outil {{ a.graviteOutil }}</p>
+              <p class="rule muted"><span class="mono">{{ a.outil }}</span> · <span class="mono">{{ a.regle }}</span> · {{ 'sévérité outil {s}' | t: { s: a.graviteOutil } }}</p>
               @if (a.verdict; as v) {
                 <p class="expl">{{ v.explication }}</p>
                 @if (v.correctif) {
                   <div class="fix">
                     <div class="fix-head">
-                      <span class="fix-label"><app-icon name="code" [size]="15" /> Correctif proposé</span>
+                      <span class="fix-label"><app-icon name="code" [size]="15" /> {{ 'Correctif proposé' | t }}</span>
                       <button type="button" class="btn ghost copy" (click)="copy(a.id, v.correctif)">
                         <app-icon [name]="copied() === a.id ? 'check' : 'code'" [size]="14" />
-                        {{ copied() === a.id ? 'Copié' : 'Copier' }}</button>
+                        {{ (copied() === a.id ? 'Copié' : 'Copier') | t }}</button>
                     </div>
                     <pre class="code"><code>{{ v.correctif }}</code></pre>
                   </div>
                 }
                 <footer>
                   <div class="conf">
-                    <span class="muted small">Confiance</span>
-                    <div class="meter" role="img" [attr.aria-label]="'Confiance ' + (v.confiance | percent: '1.0-0')">
+                    <span class="muted small">{{ 'Confiance' | t }}</span>
+                    <div class="meter" role="img" [attr.aria-label]="('Confiance' | t) + ' ' + (v.confiance | percent: '1.0-0')">
                       <span [style.width.%]="v.confiance * 100"></span></div>
                     <strong class="small">{{ v.confiance | percent: '1.0-0' }}</strong>
                   </div>
                   <span class="muted small mono">{{ v.modele }}</span>
                 </footer>
                 <div class="rate">
-                  <span class="small text-2">Ce verdict est-il juste ?</span>
+                  <span class="small text-2">{{ 'Ce verdict est-il juste ?' | t }}</span>
                   <button type="button" class="thumb" [attr.aria-pressed]="avis(a) === true" (click)="rate(a, true)"
-                          aria-label="Verdict juste">👍</button>
+                          [attr.aria-label]="'Verdict juste' | t">👍</button>
                   <button type="button" class="thumb" [attr.aria-pressed]="avis(a) === false" (click)="rate(a, false)"
-                          aria-label="Verdict faux">👎</button>
+                          [attr.aria-label]="'Verdict faux' | t">👎</button>
                   @if (saved()[a.id]) { <span class="small muted" role="status">{{ saved()[a.id] }}</span> }
                 </div>
                 @if (avis(a) === false && commenting() === a.id) {
                   <form class="why" (submit)="sendComment(a, $event)">
-                    <label class="small text-2" [for]="'why-' + a.id">Qu'est-ce qui est faux ? (facultatif, aide à améliorer l'agent)</label>
+                    <label class="small text-2" [for]="'why-' + a.id">{{ "Qu'est-ce qui est faux ? (facultatif, aide à améliorer l'agent)" | t }}</label>
                     <textarea class="input" [id]="'why-' + a.id" rows="2" maxlength="500"
-                              placeholder="Ex. : l'entrée est déjà validée par le contrôleur."
+                              [placeholder]="'Ex. : l’entrée est déjà validée par le contrôleur.' | t"
                               [value]="draft()" (input)="draft.set(value($event))"></textarea>
                     <div class="why-actions">
-                      <button type="submit" class="btn">Envoyer</button>
-                      <button type="button" class="btn ghost" (click)="commenting.set(null)">Plus tard</button>
+                      <button type="submit" class="btn">{{ 'Envoyer' | t }}</button>
+                      <button type="button" class="btn ghost" (click)="commenting.set(null)">{{ 'Plus tard' | t }}</button>
                     </div>
                   </form>
                 }
               } @else {
                 <p class="expl">{{ a.message }}</p>
-                <p class="muted small">Alerte non triée (agent inactif, plafond ou budget atteint) : elle compte comme bloquante.</p>
+                <p class="muted small">{{ 'Alerte non triée (agent inactif, plafond ou budget atteint) : elle compte comme bloquante.' | t }}</p>
               }
             </article>
           } @empty {
-            <div class="card empty">Aucune alerte dans cette catégorie.</div>
+            <div class="card empty">{{ 'Aucune alerte dans cette catégorie.' | t }}</div>
           }
         </div>
       } @else {
@@ -236,7 +235,7 @@ export class ReviewDetailPage {
   }
 
   protected decision(a: FindingView) {
-    return DECISION[a.verdict?.decision ?? ''] ?? { label: 'Non triée', cls: 'd-check' };
+    return DECISION[a.verdict?.decision ?? ''] ?? { label: t('Non triée'), cls: 'd-check' };
   }
 
   protected sevClass(a: FindingView): string {
@@ -245,7 +244,7 @@ export class ReviewDetailPage {
   }
 
   protected statut(s: string): string {
-    return ({ TERMINEE: 'Terminée', EN_COURS: 'En cours', ECHEC: 'En échec' } as Record<string, string>)[s] ?? s.toLowerCase();
+    return t(({ TERMINEE: 'Terminée', EN_COURS: 'En cours', ECHEC: 'En échec' } as Record<string, string>)[s] ?? s.toLowerCase());
   }
 
   protected avis(a: FindingView): boolean | null {
@@ -261,15 +260,15 @@ export class ReviewDetailPage {
     this.commenting.set(next === false ? a.id : null);
     this.draft.set('');
     if (this.demo()) {
-      this.note(a.id, next === null ? '' : 'Merci (exemple : rien n’est enregistré)');
+      this.note(a.id, next === null ? '' : t('Merci (exemple : rien n’est enregistré)'));
       return;
     }
     const call = next === null ? this.api.withdrawFeedback(a.id) : this.api.feedback(a.id, next);
     call.subscribe({
-      next: () => this.note(a.id, next === null ? 'Avis retiré' : 'Merci pour votre retour'),
+      next: () => this.note(a.id, t(next === null ? 'Avis retiré' : 'Merci pour votre retour')),
       error: () => {
         this.localAvis.update((m) => ({ ...m, [a.id]: previous }));
-        this.note(a.id, 'Échec de l’envoi, réessayez');
+        this.note(a.id, t('Échec de l’envoi, réessayez'));
       },
     });
   }
@@ -280,8 +279,8 @@ export class ReviewDetailPage {
     this.commenting.set(null);
     if (!text || this.demo()) return;
     this.api.feedback(a.id, false, text).subscribe({
-      next: () => this.note(a.id, 'Commentaire envoyé, merci'),
-      error: () => this.note(a.id, 'Échec de l’envoi, réessayez'),
+      next: () => this.note(a.id, t('Commentaire envoyé, merci')),
+      error: () => this.note(a.id, t('Échec de l’envoi, réessayez')),
     });
   }
 

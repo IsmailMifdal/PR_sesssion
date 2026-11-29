@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
@@ -11,28 +12,27 @@ import { LEGAL } from './legal';
 @Component({
   selector: 'app-account',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon],
+  imports: [TPipe, RouterLink, Icon],
   template: `
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>Mon compte</h1>
-          <p>Vos données personnelles et vos droits.</p>
+          <h1>{{ 'Mon compte' | t }}</h1>
+          <p>{{ 'Vos données personnelles et vos droits.' | t }}</p>
         </div>
       </div>
 
       @if (me.value(); as m) {
         @if (m.admin) {
           <div class="card empty">
-            <p><strong>Accès opérateur.</strong></p>
+            <p><strong>{{ 'Accès opérateur.' | t }}</strong></p>
             <p>
-              Le jeton d'administration n'est pas un compte personnel : aucune donnée personnelle
-              n'y est rattachée.
+              {{ "Le jeton d'administration n'est pas un compte personnel : aucune donnée personnelle n'y est rattachée." | t }}
             </p>
           </div>
         } @else {
           <section class="card">
-            <div class="card-head"><h2>Profil</h2></div>
+            <div class="card-head"><h2>{{ 'Profil' | t }}</h2></div>
             <div class="card-body profile">
               @if (m.avatarUrl) {
                 <img
@@ -49,61 +49,55 @@ import { LEGAL } from './legal';
                   <span class="muted">&#64;{{ m.login }}</span>
                 </p>
                 <p class="small text-2">
-                  Nom et avatar viennent de votre profil GitHub et se mettent à jour à chaque
-                  connexion.
+                  {{ 'Nom et avatar viennent de votre profil GitHub et se mettent à jour à chaque connexion.' | t }}
                 </p>
-                <p class="small text-2">{{ m.depots.length }} dépôt(s) visibles.</p>
+                <p class="small text-2">{{ '{n} dépôt(s) visibles.' | t: { n: m.depots.length } }}</p>
               </div>
             </div>
           </section>
 
           <section class="card">
-            <div class="card-head"><h2>Ce que nous conservons</h2></div>
+            <div class="card-head"><h2>{{ 'Ce que nous conservons' | t }}</h2></div>
             <div class="card-body">
               <ul class="facts">
                 <li>
-                  <app-icon name="check" [size]="16" /> Le code de vos pull requests n'est jamais
-                  conservé : cloné le temps de l'analyse, puis effacé.
+                  <app-icon name="check" [size]="16" /> {{ "Le code de vos pull requests n'est jamais conservé : cloné le temps de l'analyse, puis effacé." | t }}
                 </li>
                 <li>
-                  <app-icon name="check" [size]="16" /> Les résultats des revues sont effacés après
-                  {{ retention() }} jours, et aussitôt si l'app est désinstallée.
+                  <app-icon name="check" [size]="16" />
+                  {{ "Les résultats des revues sont effacés après {n} jours, et aussitôt si l'app est désinstallée." | t: { n: retention() } }}
                 </li>
                 <li>
-                  <app-icon name="check" [size]="16" /> Aucune donnée de carte bancaire : le
-                  paiement est traité par Stripe.
+                  <app-icon name="check" [size]="16" /> {{ 'Aucune donnée de carte bancaire : le paiement est traité par Stripe.' | t }}
                 </li>
               </ul>
               <p class="small">
-                <a routerLink="/confidentialite">Politique de confidentialité complète</a>
+                <a routerLink="/confidentialite">{{ 'Politique de confidentialité complète' | t }}</a>
               </p>
             </div>
           </section>
 
           <section class="card">
-            <div class="card-head"><h2>Télécharger mes données</h2></div>
+            <div class="card-head"><h2>{{ 'Télécharger mes données' | t }}</h2></div>
             <div class="card-body row">
               <p class="text-2">
-                Profil, dépôts et installations visibles, avis donnés sur les verdicts, au format
-                JSON.
+                {{ 'Profil, dépôts et installations visibles, avis donnés sur les verdicts et journal d’activité, au format JSON.' | t }}
               </p>
               <button type="button" class="btn" [disabled]="busy()" (click)="download()">
-                <app-icon name="arrowRight" [size]="16" /> Télécharger (JSON)
+                <app-icon name="arrowRight" [size]="16" /> {{ 'Télécharger (JSON)' | t }}
               </button>
             </div>
           </section>
 
           <section class="card danger">
-            <div class="card-head"><h2>Supprimer mon compte</h2></div>
+            <div class="card-head"><h2>{{ 'Supprimer mon compte' | t }}</h2></div>
             <div class="card-body">
               <p class="text-2">
-                Efface votre profil, vos sessions, vos liens aux dépôts et vos avis. Les revues
-                appartiennent au compte GitHub qui a installé l'app : pour les effacer, désinstallez
-                l'app sur GitHub. Un abonnement en cours se résilie depuis la page Facturation.
+                {{ "Efface votre profil, vos sessions, vos liens aux dépôts et vos avis. Les revues appartiennent au compte GitHub qui a installé l'app : pour les effacer, désinstallez l'app sur GitHub. Un abonnement en cours se résilie depuis la page Facturation." | t }}
               </p>
               <div class="confirm">
                 <label for="confirm" class="small text-2"
-                  >Pour confirmer, saisissez votre login GitHub (<strong>{{ m.login }}</strong
+                  >{{ 'Pour confirmer, saisissez votre login GitHub' | t }} (<strong>{{ m.login }}</strong
                   >)</label
                 >
                 <div class="row">
@@ -120,7 +114,7 @@ import { LEGAL } from './legal';
                     [disabled]="typed() !== m.login || busy()"
                     (click)="remove()"
                   >
-                    Supprimer définitivement
+                    {{ 'Supprimer définitivement' | t }}
                   </button>
                 </div>
               </div>
@@ -128,12 +122,12 @@ import { LEGAL } from './legal';
           </section>
         }
       } @else if (me.error()) {
-        <div class="card empty error" role="alert">Chargement impossible.</div>
+        <div class="card empty error" role="alert">{{ 'Chargement impossible.' | t }}</div>
       } @else {
         <div class="skeleton" style="height: 240px"></div>
       }
       @if (error()) {
-        <p class="error" role="alert">{{ error() }}</p>
+        <p class="error" role="alert">{{ error() | t }}</p>
       }
     </div>
   `,

@@ -1,3 +1,4 @@
+import { TPipe, localeId, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
@@ -14,20 +15,20 @@ const num = (v: Value): number | null => (typeof v === 'number' ? v : null);
 @Component({
   selector: 'app-evaluation',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, Icon, RouterLink],
+  imports: [TPipe, DatePipe, Icon, RouterLink],
   template: `
     <div class="page">
       <div class="page-head">
-        <div><h1>Évaluation</h1>
-          <p>Banc de pull requests aux failles connues, avec pièges (fausses alertes attendues). Mesuré à chaque release.</p></div>
+        <div><h1>{{ 'Évaluation' | t }}</h1>
+          <p>{{ 'Banc de pull requests aux failles connues, avec pièges (fausses alertes attendues). Mesuré à chaque release.' | t }}</p></div>
       </div>
 
       @if (metrics.error()) {
-        <div class="card empty error" role="alert">Chargement impossible.</div>
+        <div class="card empty error" role="alert">{{ 'Chargement impossible.' | t }}</div>
       } @else if (metrics.value(); as m) {
         @if (m.evaluation; as e) {
-          <p class="muted small">Dernier passage : {{ e.date | date: 'd MMMM y, HH:mm' }} · mode {{ e.mode }}{{ e.modele ? ' · ' + e.modele : '' }}
-            · {{ e.cas.length }} cas</p>
+          <p class="muted small">{{ 'Dernier passage :' | t }} {{ e.date | date: 'd MMMM y, HH:mm' }} · {{ 'mode {m}' | t: { m: e.mode } }}{{ e.modele ? ' · ' + e.modele : '' }}
+            · {{ '{n} cas' | t: { n: e.cas.length } }}</p>
 
           <div class="goals">
             @for (g of goals; track g.key) {
@@ -35,38 +36,38 @@ const num = (v: Value): number | null => (typeof v === 'number' ? v : null);
               @let ok = g.ok(v);
               <div class="card goal">
                 <div class="g-top">
-                  <span class="label">{{ g.label }}</span>
+                  <span class="label">{{ g.label | t }}</span>
                   @if (ok === true) { <span class="pill pass"><app-icon name="check" [size]="13" /> Atteint</span> }
                   @if (ok === false) { <span class="pill miss"><app-icon name="x" [size]="13" /> Manqué</span> }
                 </div>
                 <span class="value">{{ format(v, g.unit) }}</span>
-                <span class="muted small">Objectif {{ g.goal }}</span>
+                <span class="muted small">{{ 'Objectif {g}' | t: { g: g.goal | t } }}</span>
               </div>
             }
           </div>
 
           <section class="card">
-            <div class="card-head"><h2>Détail des cas</h2>
-              <span class="muted small">{{ detected(e.cas) }} / {{ failles(e.cas) }} failles détectées</span></div>
+            <div class="card-head"><h2>{{ 'Détail des cas' | t }}</h2>
+              <span class="muted small">{{ '{d} / {n} failles détectées' | t: { d: detected(e.cas), n: failles(e.cas) } }}</span></div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Cas</th><th>Attendu</th><th class="num">Alertes</th><th class="num">Vrais</th>
-                  <th class="num">À vérifier</th><th class="num">Écartées</th><th>Résultat</th></tr></thead>
+                <thead><tr><th>{{ 'Cas' | t }}</th><th>{{ 'Attendu' | t }}</th><th class="num">{{ 'Alertes' | t }}</th><th class="num">{{ 'Vrais' | t }}</th>
+                  <th class="num">{{ 'À vérifier' | t }}</th><th class="num">{{ 'Écartées' | t }}</th><th>{{ 'Résultat' | t }}</th></tr></thead>
                 <tbody>
                   @for (c of e.cas; track c.id) {
                     <tr>
                       <td><span class="mono muted">{{ c.id }}</span><div>{{ c.titre }}</div></td>
-                      <td>{{ c.attendu === 'VRAI_PROBLEME' ? 'Faille' : 'Piège' }}</td>
+                      <td>{{ (c.attendu === 'VRAI_PROBLEME' ? 'Faille' : 'Piège') | t }}</td>
                       <td class="num">{{ c.alertesLignesModifiees }}</td>
                       <td class="num">{{ c.vraisProblemes }}</td>
                       <td class="num">{{ c.aVerifier }}</td>
                       <td class="num">{{ c.fauxPositifs }}</td>
                       <td>
                         @if (c.attendu === 'VRAI_PROBLEME') {
-                          @if (c.detecte) { <span class="status ok">Détectée</span> } @else { <span class="status fail">Manquée</span> }
+                          @if (c.detecte) { <span class="status ok">{{ 'Détectée' | t }}</span> } @else { <span class="status fail">{{ 'Manquée' | t }}</span> }
                         } @else {
-                          @if (c.vraisProblemes === 0) { <span class="status ok">Silencieux</span> }
-                          @else { <span class="status fail">Fausse alerte</span> }
+                          @if (c.vraisProblemes === 0) { <span class="status ok">{{ 'Silencieux' | t }}</span> }
+                          @else { <span class="status fail">{{ 'Fausse alerte' | t }}</span> }
                         }
                       </td>
                     </tr>
@@ -77,23 +78,21 @@ const num = (v: Value): number | null => (typeof v === 'number' ? v : null);
           </section>
         } @else {
           <div class="card empty">
-            <p><strong>Aucun rapport d'évaluation publié.</strong></p>
-            <p>Lancez le banc (<span class="mono">eval/</span>) : le rapport apparaît ici.</p>
+            <p><strong>{{ "Aucun rapport d'évaluation publié." | t }}</strong></p>
+            <p>{{ 'Lancez le banc' | t }} (<span class="mono">eval/</span>) {{ ': le rapport apparaît ici.' | t }}</p>
           </div>
         }
 
         <section class="card">
           <div class="card-head">
-            <h2>Retours des utilisateurs</h2>
+            <h2>{{ 'Retours des utilisateurs' | t }}</h2>
             @if (precision(m); as p) {
-              <span class="small"><strong>{{ p }}</strong> <span class="muted">des verdicts notés jugés justes
-                ({{ (m.avis_justes ?? 0) + (m.avis_errones ?? 0) }} avis)</span></span>
+              <span class="small"><strong>{{ p }}</strong> <span class="muted">{{ 'des verdicts notés jugés justes ({n} avis)' | t: { n: (m.avis_justes ?? 0) + (m.avis_errones ?? 0) } }}</span></span>
             }
           </div>
           @if (contested.value(); as list) {
             @if (list.length === 0) {
-              <p class="empty">Aucun verdict contesté. Les 👎 donnés sur les revues apparaissent ici : ce sont les prochains
-                cas à ajouter au banc.</p>
+              <p class="empty">{{ 'Aucun verdict contesté. Les 👎 donnés sur les revues apparaissent ici : ce sont les prochains cas à ajouter au banc.' | t }}</p>
             } @else {
               <ul class="contested">
                 @for (c of list; track c.findingId) {
@@ -102,7 +101,7 @@ const num = (v: Value): number | null => (typeof v === 'number' ? v : null);
                       <a [routerLink]="['/console/revues', c.revueId]"><strong>{{ c.depot }}</strong> #{{ c.pr }}</a>
                       <span class="mono small muted">{{ c.fichier }}{{ c.ligne ? ':' + c.ligne : '' }}</span>
                     </div>
-                    <p class="small">Verdict contesté : <strong>{{ decisionLabel(c.decision) }}</strong>
+                    <p class="small">{{ 'Verdict contesté :' | t }} <strong>{{ decisionLabel(c.decision) }}</strong>
                       @if (c.gravite) { ({{ c.gravite.toLowerCase() }}) } · <span class="mono">{{ c.outil }} · {{ c.regle }}</span></p>
                     @if (c.commentaire) { <blockquote>{{ c.commentaire }}</blockquote> }
                     <p class="small muted">{{ c.auteur }} · {{ c.date | date: 'd MMM, HH:mm' }}{{ c.modele ? ' · ' + c.modele : '' }}</p>
@@ -151,7 +150,7 @@ export class EvaluationPage {
   }
 
   protected decisionLabel(d: string | null): string {
-    return d === 'VRAI_PROBLEME' ? 'vrai problème' : d === 'FAUX_POSITIF' ? 'fausse alerte' : d === 'A_VERIFIER' ? 'à vérifier' : 'non trié';
+    return t(d === 'VRAI_PROBLEME' ? 'vrai problème' : d === 'FAUX_POSITIF' ? 'fausse alerte' : d === 'A_VERIFIER' ? 'à vérifier' : 'non trié');
   }
 
   protected readonly goals: Goal[] = [
@@ -168,7 +167,7 @@ export class EvaluationPage {
 
   protected format(value: Value, unit: string): string {
     if (value === null || value === undefined) return '—';
-    if (typeof value === 'number') return value.toLocaleString('fr-FR', { maximumFractionDigits: 4 }) + unit;
+    if (typeof value === 'number') return value.toLocaleString(localeId(), { maximumFractionDigits: 4 }) + unit;
     return value + unit;
   }
 

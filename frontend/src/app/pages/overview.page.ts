@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { DatePipe, DecimalPipe } from '@angular/common';
@@ -10,74 +11,73 @@ import { Icon } from '../ui/icon';
 @Component({
   selector: 'app-overview',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, DatePipe, RouterLink, GraviteBadge, Icon],
+  imports: [TPipe, DecimalPipe, DatePipe, RouterLink, GraviteBadge, Icon],
   template: `
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>Vue d'ensemble</h1>
-          <p>Activité de PR Sentinel sur vos dépôts.</p>
+          <h1>{{ "Vue d'ensemble" | t }}</h1>
+          <p>{{ 'Activité de PR Sentinel sur vos dépôts.' | t }}</p>
         </div>
         <a class="btn" routerLink="/console/revues"
-          >Toutes les revues <app-icon name="arrowRight" [size]="16"
+          >{{ 'Toutes les revues' | t }} <app-icon name="arrowRight" [size]="16"
         /></a>
       </div>
 
       @if (metrics.error()) {
         <div class="card card-body error" role="alert">
-          Chargement impossible. Vérifiez l'API et le jeton.
+          {{ "Chargement impossible. Vérifiez l'API et le jeton." | t }}
         </div>
       } @else if (metrics.value(); as m) {
         @if (m.revues === 0) {
           <section class="card welcome">
             <div>
-              <h2>Bienvenue sur PR Sentinel</h2>
+              <h2>{{ 'Bienvenue sur PR Sentinel' | t }}</h2>
               <p class="text-2">
-                Installez l'app, choisissez vos dépôts et ouvrez une pull request de démonstration :
-                le premier verdict arrive en une dizaine de secondes.
+                {{ "Installez l'app, choisissez vos dépôts et ouvrez une pull request de démonstration : le premier verdict arrive en une dizaine de secondes." | t }}
               </p>
             </div>
             <div class="w-actions">
               <a class="btn primary" routerLink="/console/demarrage"
-                >Commencer <app-icon name="arrowRight" [size]="16"
+                >{{ 'Commencer' | t }} <app-icon name="arrowRight" [size]="16"
               /></a>
-              <a class="btn" routerLink="/console/revues/demo">Voir un exemple</a>
+              <a class="btn" routerLink="/console/revues/demo">{{ 'Voir un exemple' | t }}</a>
             </div>
           </section>
         }
         <div class="grid tiles">
           <div class="card tile">
-            <span class="label">Revues</span><span class="value">{{ m.revues }}</span>
-            <span class="hint">{{ m.alertes }} alertes analysées</span>
+            <span class="label">{{ 'Revues' | t }}</span><span class="value">{{ m.revues }}</span>
+            <span class="hint">{{ '{n} alertes analysées' | t: { n: m.alertes } }}</span>
           </div>
           <div class="card tile">
-            <span class="label">Revues bloquantes</span
+            <span class="label">{{ 'Revues bloquantes' | t }}</span
             ><span class="value">{{ m.revues_bloquantes }}</span>
-            <span class="hint">fusion bloquée par le check</span>
+            <span class="hint">{{ 'fusion bloquée par le check' | t }}</span>
           </div>
           <div class="card tile">
-            <span class="label">Fausses alertes écartées</span
+            <span class="label">{{ 'Fausses alertes écartées' | t }}</span
             ><span class="value">{{ m.faux_positifs }}</span>
-            <span class="hint">{{ share(m.faux_positifs, m.alertes) }} des alertes</span>
+            <span class="hint">{{ '{p} des alertes' | t: { p: share(m.faux_positifs, m.alertes) } }}</span>
           </div>
           <div class="card tile">
-            <span class="label">Coût moyen</span>
+            <span class="label">{{ 'Coût moyen' | t }}</span>
             <span class="value">{{ m.cout_moyen_usd | number: '1.3-3' }} $</span>
-            <span class="hint">{{ m.cout_total_usd | number: '1.2-2' }} $ au total</span>
+            <span class="hint">{{ '{c} $ au total' | t: { c: (m.cout_total_usd | number: '1.2-2') ?? '0' } }}</span>
           </div>
           <div class="card tile">
-            <span class="label">Durée moyenne</span>
+            <span class="label">{{ 'Durée moyenne' | t }}</span>
             <span class="value">{{
               m.duree_moyenne_s === null ? '—' : (m.duree_moyenne_s | number: '1.0-0') + ' s'
             }}</span>
-            <span class="hint">webhook → revue publiée</span>
+            <span class="hint">{{ 'webhook → revue publiée' | t }}</span>
           </div>
         </div>
 
         <section class="card trend">
           <div class="card-head">
             <h2>{{ trendTitle() }}</h2>
-            <span class="muted small">30 derniers jours</span>
+            <span class="muted small">{{ '30 derniers jours' | t }}</span>
           </div>
           <div class="card-body">
             @if (trend.value(); as days) {
@@ -104,8 +104,8 @@ import { Icon } from '../ui/icon';
                       </div>
                       <div class="tip" aria-hidden="true">
                         <strong>{{ d.jour | date: 'EEE d MMM' }}</strong>
-                        <span>{{ d.revues }} revue(s) · {{ total(d) }} vrai(s) problème(s)</span>
-                        <span>{{ d.ecartees }} fausse(s) alerte(s) écartée(s) · {{ d.coutUsd | number: '1.3-3' }}&nbsp;$</span>
+                        <span>{{ '{r} revue(s) · {n} vrai(s) problème(s)' | t: { r: d.revues, n: total(d) } }}</span>
+                        <span>{{ '{e} fausse(s) alerte(s) écartée(s)' | t: { e: d.ecartees } }} · {{ d.coutUsd | number: '1.3-3' }}&nbsp;$</span>
                       </div>
                     </div>
                   }
@@ -116,17 +116,17 @@ import { Icon } from '../ui/icon';
                 <span>{{ days[days.length - 1].jour | date: 'd MMM' }}</span>
               </div>
               <div class="sums">
-                <div><b>{{ sum(days, 'revues') }}</b><span class="muted small">revues</span></div>
-                <div><b>{{ sumIssues(days) }}</b><span class="muted small">vrais problèmes</span></div>
-                <div><b>{{ sum(days, 'ecartees') }}</b><span class="muted small">fausses alertes écartées</span></div>
-                <div><b>{{ sumCost(days) | number: '1.2-2' }} $</b><span class="muted small">coût du modèle</span></div>
+                <div><b>{{ sum(days, 'revues') }}</b><span class="muted small">{{ 'revues' | t }}</span></div>
+                <div><b>{{ sumIssues(days) }}</b><span class="muted small">{{ 'vrais problèmes' | t }}</span></div>
+                <div><b>{{ sum(days, 'ecartees') }}</b><span class="muted small">{{ 'fausses alertes écartées' | t }}</span></div>
+                <div><b>{{ sumCost(days) | number: '1.2-2' }} $</b><span class="muted small">{{ 'coût du modèle' | t }}</span></div>
               </div>
               <details class="data">
-                <summary>Voir les données</summary>
+                <summary>{{ 'Voir les données' | t }}</summary>
                 <div class="table-wrap">
                   <table>
-                    <thead><tr><th>Jour</th><th class="num">Revues</th><th class="num">Critiques</th><th class="num">Hautes</th>
-                      <th class="num">Moyennes</th><th class="num">Basses</th><th class="num">Écartées</th><th class="num">Coût</th></tr></thead>
+                    <thead><tr><th>{{ 'Jour' | t }}</th><th class="num">{{ 'Revues' | t }}</th><th class="num">{{ 'Critiques' | t }}</th><th class="num">{{ 'Hautes' | t }}</th>
+                      <th class="num">{{ 'Moyennes' | t }}</th><th class="num">{{ 'Basses' | t }}</th><th class="num">{{ 'Écartées' | t }}</th><th class="num">{{ 'Coût' | t }}</th></tr></thead>
                     <tbody>
                       @for (d of days; track d.jour) {
                         @if (d.revues > 0) {
@@ -140,7 +140,7 @@ import { Icon } from '../ui/icon';
                 </div>
               </details>
             } @else if (trend.error()) {
-              <p class="error small">Tendance indisponible.</p>
+              <p class="error small">{{ 'Tendance indisponible.' | t }}</p>
             } @else {
               <div class="skeleton" style="height: 180px"></div>
             }
@@ -150,8 +150,8 @@ import { Icon } from '../ui/icon';
         <div class="grid two">
           <section class="card">
             <div class="card-head">
-              <h2>Gravité des vrais problèmes</h2>
-              <span class="muted small">{{ sevTotal() }} au total</span>
+              <h2>{{ 'Gravité des vrais problèmes' | t }}</h2>
+              <span class="muted small">{{ '{n} au total' | t: { n: sevTotal() } }}</span>
             </div>
             <div class="card-body sev-body">
               @if (sevTotal() > 0) {
@@ -177,15 +177,15 @@ import { Icon } from '../ui/icon';
                   }
                 </ul>
               } @else {
-                <p class="empty">Aucun vrai problème pour l'instant.</p>
+                <p class="empty">{{ "Aucun vrai problème pour l'instant." | t }}</p>
               }
             </div>
           </section>
 
           <section class="card">
             <div class="card-head">
-              <h2>Triage des alertes</h2>
-              <span class="muted small">{{ m.alertes }} alertes</span>
+              <h2>{{ 'Triage des alertes' | t }}</h2>
+              <span class="muted small">{{ '{n} alertes' | t: { n: m.alertes } }}</span>
             </div>
             <div class="card-body triage">
               @for (t of triage(m); track t.label) {
@@ -207,14 +207,14 @@ import { Icon } from '../ui/icon';
 
         <section class="card">
           <div class="card-head">
-            <h2>Revues récentes</h2>
-            <a routerLink="/console/revues" class="small">Tout voir</a>
+            <h2>{{ 'Revues récentes' | t }}</h2>
+            <a routerLink="/console/revues" class="small">{{ 'Tout voir' | t }}</a>
           </div>
           @if (recent.value(); as list) {
             @if (list.length === 0) {
               <div class="empty">
-                <p><strong>Aucune revue pour l'instant.</strong></p>
-                <p>Ouvrez une pull request sur un dépôt où la GitHub App est installée.</p>
+                <p><strong>{{ "Aucune revue pour l'instant." | t }}</strong></p>
+                <p>{{ 'Ouvrez une pull request sur un dépôt où la GitHub App est installée.' | t }}</p>
               </div>
             } @else {
               <ul class="recent">
@@ -226,12 +226,12 @@ import { Icon } from '../ui/icon';
                       >
                       <app-gravite [value]="r.graviteMax" />
                       <span class="counts muted small"
-                        >{{ r.vraisProblemes }} vrai(s) · {{ r.fauxPositifs }} écartée(s)</span
+                        >{{ '{v} vrai(s) · {f} écartée(s)' | t: { v: r.vraisProblemes, f: r.fauxPositifs } }}</span
                       >
                       @if (r.bloquante) {
-                        <span class="status fail">Bloquante</span>
+                        <span class="status fail">{{ 'Bloquante' | t }}</span>
                       } @else {
-                        <span class="status ok">OK</span>
+                        <span class="status ok">{{ 'OK' | t }}</span>
                       }
                       <span class="muted small when">{{ r.debut | date: 'd MMM, HH:mm' }}</span>
                     </a>
@@ -412,11 +412,11 @@ export class OverviewPage {
   protected readonly trendTitle = computed(() => {
     const days = this.trend.value() ?? [];
     const n = this.sumIssues(days);
-    if (n === 0) return 'Aucun vrai problème sur 30 jours';
+    if (n === 0) return t('Aucun vrai problème sur 30 jours');
     const crit = days.reduce((a, d) => a + d.critique, 0);
-    return `${n} vrai${n > 1 ? 's' : ''} problème${n > 1 ? 's' : ''} en 30 jours, dont ${crit} critique${crit > 1 ? 's' : ''}`;
+    return t('{n} vrai(s) problème(s) en 30 jours, dont {c} critique(s)', { n, c: crit });
   });
-  protected readonly trendAria = computed(() => `Vrais problèmes par jour et par gravité sur 30 jours. ${this.trendTitle()}.`);
+  protected readonly trendAria = computed(() => t('Vrais problèmes par jour et par gravité sur 30 jours. {s}.', { s: this.trendTitle() }));
 
   protected total(d: TrendDay): number {
     return d.critique + d.haute + d.moyenne + d.basse;
@@ -439,7 +439,8 @@ export class OverviewPage {
   }
 
   protected dayLabel(d: TrendDay): string {
-    return `${d.jour} : ${d.revues} revue(s), ${d.critique} critique(s), ${d.haute} haute(s), ${d.moyenne} moyenne(s), ${d.basse} basse(s), ${d.ecartees} fausse(s) alerte(s) écartée(s)`;
+    return t('{j} : {r} revue(s), {c} critique(s), {h} haute(s), {m} moyenne(s), {b} basse(s), {e} fausse(s) alerte(s) écartée(s)',
+      { j: d.jour, r: d.revues, c: d.critique, h: d.haute, m: d.moyenne, b: d.basse, e: d.ecartees });
   }
 
   protected readonly sevSegments = computed(() => {
@@ -454,7 +455,7 @@ export class OverviewPage {
   protected readonly sevTotal = computed(() => this.sevSegments().reduce((a, s) => a + s.count, 0));
   protected readonly sevAria = computed(
     () =>
-      'Répartition par gravité : ' +
+      t('Répartition par gravité : ') +
       this.sevSegments()
         .map((s) => `${s.label} ${s.count}`)
         .join(', '),
@@ -463,19 +464,19 @@ export class OverviewPage {
   protected triage(m: Metrics) {
     return [
       {
-        label: 'Vrais problèmes',
+        label: t('Vrais problèmes'),
         count: m.vrais_problemes,
-        hint: 'Commentés sur la PR, avec correctif.',
+        hint: t('Commentés sur la PR, avec correctif.'),
       },
       {
-        label: 'À vérifier',
+        label: t('À vérifier'),
         count: m.a_verifier,
-        hint: "L'agent manque de contexte : un humain tranche.",
+        hint: t("L'agent manque de contexte : un humain tranche."),
       },
       {
-        label: 'Fausses alertes écartées',
+        label: t('Fausses alertes écartées'),
         count: m.faux_positifs,
-        hint: 'Résumées dans la revue, sans commentaire en ligne.',
+        hint: t('Résumées dans la revue, sans commentaire en ligne.'),
       },
     ];
   }
@@ -485,7 +486,7 @@ export class OverviewPage {
   }
 
   protected share(n: number, total: number): string {
-    return total > 0 ? `${Math.round((n / total) * 100)} %` : '—';
+    return total > 0 ? t('{p} %', { p: Math.round((n / total) * 100) }) : '—';
   }
 }
 

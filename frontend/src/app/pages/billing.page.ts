@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { httpResource, HttpErrorResponse } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
@@ -24,33 +25,32 @@ export function isStripeUrl(url: string): boolean {
 @Component({
   selector: 'app-billing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, Icon],
+  imports: [TPipe, DatePipe, Icon],
   template: `
     <div class="page">
       <div class="page-head">
-        <div><h1>Facturation</h1><p>Offre et consommation de chaque compte GitHub où PR Sentinel est installé.</p></div>
+        <div><h1>{{ 'Facturation' | t }}</h1><p>{{ 'Offre et consommation de chaque compte GitHub où PR Sentinel est installé.' | t }}</p></div>
       </div>
 
       @if (statut() === 'ok') {
-        <div class="notice good" role="status"><app-icon name="check" /> Paiement confirmé. L'offre Équipe s'active
-          dans quelques secondes.</div>
+        <div class="notice good" role="status"><app-icon name="check" /> {{ "Paiement confirmé. L'offre Équipe s'active dans quelques secondes." | t }}</div>
       } @else if (statut() === 'annule') {
-        <div class="notice" role="status">Paiement annulé : rien n'a été facturé.</div>
+        <div class="notice" role="status">{{ "Paiement annulé : rien n'a été facturé." | t }}</div>
       }
-      @if (error()) { <div class="notice bad" role="alert">{{ error() }}</div> }
+      @if (error()) { <div class="notice bad" role="alert">{{ error() | t }}</div> }
 
       @if (billing.error()) {
-        <div class="card empty error" role="alert">Chargement impossible.</div>
+        <div class="card empty error" role="alert">{{ 'Chargement impossible.' | t }}</div>
       } @else if (billing.value(); as b) {
         @if (!b.actif) {
           <div class="card empty">
-            <p><strong>Facturation désactivée sur cette instance.</strong></p>
-            <p>Instance auto-hébergée ou Stripe non configuré : toutes les revues sont illimitées.</p>
+            <p><strong>{{ 'Facturation désactivée sur cette instance.' | t }}</strong></p>
+            <p>{{ 'Instance auto-hébergée ou Stripe non configuré : toutes les revues sont illimitées.' | t }}</p>
           </div>
         } @else if (b.comptes.length === 0) {
           <div class="card empty">
-            <p><strong>Aucun compte à gérer.</strong></p>
-            <p>Installez la GitHub App PR Sentinel sur votre compte ou votre organisation, puis reconnectez-vous.</p>
+            <p><strong>{{ 'Aucun compte à gérer.' | t }}</strong></p>
+            <p>{{ 'Installez la GitHub App PR Sentinel sur votre compte ou votre organisation, puis reconnectez-vous.' | t }}</p>
           </div>
         } @else {
           @for (c of b.comptes; track c.installationId) {
@@ -58,60 +58,58 @@ export function isStripeUrl(url: string): boolean {
               <div class="card-head">
                 <div class="acc-title">
                   <h2>{{ c.compte }}</h2>
-                  <span class="plan" [class.paid]="c.offre === 'EQUIPE'">{{ c.offre === 'EQUIPE' ? 'Équipe' : 'Découverte' }}</span>
+                  <span class="plan" [class.paid]="c.offre === 'EQUIPE'">{{ (c.offre === 'EQUIPE' ? 'Équipe' : 'Découverte') | t }}</span>
                   @if (c.statut && c.offre === 'EQUIPE') { <span class="muted small">{{ statutLabel(c.statut) }}</span> }
                 </div>
               </div>
               <div class="card-body acc-body">
                 @if (c.offre === 'EQUIPE') {
                   <dl class="facts">
-                    <div><dt>Sièges</dt><dd>{{ c.sieges }}</dd></div>
-                    <div><dt>Revues ce mois-ci</dt><dd>{{ c.revuesCeMois }} <span class="muted small">illimitées</span></dd></div>
+                    <div><dt>{{ 'Sièges' | t }}</dt><dd>{{ c.sieges }}</dd></div>
+                    <div><dt>{{ 'Revues ce mois-ci' | t }}</dt><dd>{{ c.revuesCeMois }} <span class="muted small">{{ 'illimitées' | t }}</span></dd></div>
                     @if (c.finPeriode) {
                       <div><dt>{{ periodLabel(c) }}</dt><dd>{{ c.finPeriode | date: 'd MMMM y' }}</dd></div>
                     }
                   </dl>
                   @if (c.statut === 'past_due') {
-                    <p class="warn"><app-icon name="alert" [size]="16" /> Le dernier paiement a échoué. Mettez à jour votre
-                      moyen de paiement pour garder l'offre Équipe.</p>
+                    <p class="warn"><app-icon name="alert" [size]="16" /> {{ "Le dernier paiement a échoué. Mettez à jour votre moyen de paiement pour garder l'offre Équipe." | t }}</p>
                   }
                   <div class="actions">
                     <button type="button" class="btn" [disabled]="busy() === c.installationId" (click)="portal(c)">
-                      <app-icon name="card" [size]="16" /> Gérer l'abonnement</button>
-                    <span class="muted small">Factures, moyen de paiement, sièges, résiliation.</span>
+                      <app-icon name="card" [size]="16" /> {{ "Gérer l'abonnement" | t }}</button>
+                    <span class="muted small">{{ 'Factures, moyen de paiement, sièges, résiliation.' | t }}</span>
                   </div>
                 } @else {
                   <div class="usage">
-                    <div class="u-top"><span>Revues ce mois-ci</span>
+                    <div class="u-top"><span>{{ 'Revues ce mois-ci' | t }}</span>
                       <strong class="num">{{ c.revuesCeMois }} / {{ c.quota }}</strong></div>
                     <div class="meter" [class.full]="full(c)" role="img"
-                         [attr.aria-label]="c.revuesCeMois + ' revues sur ' + c.quota">
+                         [attr.aria-label]="'{n} revues sur {q}' | t: { n: c.revuesCeMois, q: c.quota ?? 0 }">
                       <span [style.width.%]="usagePct(c)"></span></div>
                     @if (full(c)) {
-                      <p class="warn"><app-icon name="alert" [size]="16" /> Quota atteint : les nouvelles pull requests ne
-                        sont plus analysées jusqu'au 1er du mois prochain.</p>
+                      <p class="warn"><app-icon name="alert" [size]="16" /> {{ "Quota atteint : les nouvelles pull requests ne sont plus analysées jusqu'au 1er du mois prochain." | t }}</p>
                     } @else {
-                      <p class="muted small">Remis à zéro le 1er de chaque mois.</p>
+                      <p class="muted small">{{ 'Remis à zéro le 1er de chaque mois.' | t }}</p>
                     }
                   </div>
                   <div class="upgrade">
                     <div>
-                      <h3>Passer à l'offre Équipe</h3>
-                      <p class="text-2 small">Revues illimitées, facturées par développeur.
-                        @if (c.essaiDisponible) { {{ b.joursEssai }} jours d'essai gratuit, sans engagement. }</p>
+                      <h3>{{ "Passer à l'offre Équipe" | t }}</h3>
+                      <p class="text-2 small">{{ 'Revues illimitées, facturées par développeur.' | t }}
+                        @if (c.essaiDisponible) { {{ "{n} jours d'essai gratuit, sans engagement." | t: { n: b.joursEssai } }} }</p>
                     </div>
                     <div class="buy">
                       <label class="seats">
-                        <span>Développeurs</span>
+                        <span>{{ 'Développeurs' | t }}</span>
                         <input class="input" type="number" min="1" max="500" [value]="seats(c)"
                                (input)="setSeats(c, $event)" />
                       </label>
                       <button type="button" class="btn primary" [disabled]="busy() === c.installationId" (click)="checkout(c)">
-                        {{ c.essaiDisponible ? "Démarrer l'essai" : "S'abonner" }} <app-icon name="arrowRight" [size]="16" /></button>
+                        {{ (c.essaiDisponible ? "Démarrer l'essai" : "S'abonner") | t }} <app-icon name="arrowRight" [size]="16" /></button>
                     </div>
                   </div>
                   @if (c.gerable) {
-                    <button type="button" class="btn ghost small-btn" (click)="portal(c)">Voir les factures passées</button>
+                    <button type="button" class="btn ghost small-btn" (click)="portal(c)">{{ 'Voir les factures passées' | t }}</button>
                   }
                 }
               </div>
@@ -119,21 +117,21 @@ export function isStripeUrl(url: string): boolean {
           }
 
           <section class="card compare">
-            <div class="card-head"><h2>Comparer les offres</h2></div>
+            <div class="card-head"><h2>{{ 'Comparer les offres' | t }}</h2></div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th></th><th>Découverte</th><th>Équipe</th></tr></thead>
+                <thead><tr><th></th><th>{{ 'Découverte' | t }}</th><th>{{ 'Équipe' | t }}</th></tr></thead>
                 <tbody>
-                  <tr><td>Revues par mois</td><td>{{ b.quotaDecouverte }}</td><td>Illimitées</td></tr>
-                  <tr><td>Semgrep, Gitleaks, Trivy + triage IA</td><td>✓</td><td>✓</td></tr>
-                  <tr><td>Commentaires, correctifs, check run bloquant</td><td>✓</td><td>✓</td></tr>
-                  <tr><td>Dépôts</td><td>Illimités</td><td>Illimités</td></tr>
-                  <tr><td>Paiement</td><td>Gratuit</td><td>Par développeur, sans engagement</td></tr>
+                  <tr><td>{{ 'Revues par mois' | t }}</td><td>{{ b.quotaDecouverte }}</td><td>{{ 'Illimitées' | t }}</td></tr>
+                  <tr><td>{{ 'Semgrep, Gitleaks, Trivy + triage IA' | t }}</td><td>✓</td><td>✓</td></tr>
+                  <tr><td>{{ 'Commentaires, correctifs, check run bloquant' | t }}</td><td>✓</td><td>✓</td></tr>
+                  <tr><td>{{ 'Dépôts' | t }}</td><td>{{ 'Illimités' | t }}</td><td>{{ 'Illimités' | t }}</td></tr>
+                  <tr><td>{{ 'Paiement' | t }}</td><td>{{ 'Gratuit' | t }}</td><td>{{ 'Par développeur, sans engagement' | t }}</td></tr>
                 </tbody>
               </table>
             </div>
           </section>
-          <p class="muted small">Paiement sécurisé par Stripe : PR Sentinel ne voit ni ne stocke vos données de carte.</p>
+          <p class="muted small">{{ 'Paiement sécurisé par Stripe : PR Sentinel ne voit ni ne stocke vos données de carte.' | t }}</p>
         }
       } @else {
         <div class="skeleton" style="height: 220px"></div>
@@ -190,12 +188,12 @@ export class BillingPage {
   }
 
   protected statutLabel(s: string): string {
-    return STATUT[s] ?? s;
+    return t(STATUT[s] ?? s);
   }
 
   protected periodLabel(c: BillingAccount): string {
-    if (c.statut === 'trialing') return "Fin de l'essai";
-    return c.annulationFinPeriode ? 'Fin de l’abonnement' : 'Prochaine facture';
+    if (c.statut === 'trialing') return t("Fin de l'essai");
+    return t(c.annulationFinPeriode ? 'Fin de l’abonnement' : 'Prochaine facture');
   }
 
   protected usagePct(c: BillingAccount): number {

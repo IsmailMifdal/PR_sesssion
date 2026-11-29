@@ -8,6 +8,8 @@ import { LEGAL, SOUS_TRAITANTS } from './legal';
 /** Pages légales publiques : confidentialité (RGPD), conditions d'utilisation, mentions légales. */
 @Component({
   selector: 'app-legal',
+  // Pages publiques rédigées en français seulement, quelle que soit la langue de la console.
+  host: { lang: 'fr' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Logo],
   template: `
