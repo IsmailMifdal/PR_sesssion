@@ -209,8 +209,10 @@ Référence sans agent (`eval/report-scanners-seuls.json`, règles Java locales 
      tout vrai problème. URL chiffrée en base (AES-256-GCM) : définir `SENTINEL_ENCRYPTION_KEY`
      (`openssl rand -base64 32`) **sur l'API et le worker**, avec la même valeur ;
    - rapport hebdomadaire par e-mail (lundi 07:13 UTC, texte brut, une seule fois par compte et par semaine) :
-     SMTP via `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, et
-     `SENTINEL_MAIL_FROM` (adresse d'expédition vérifiée chez le fournisseur).
+     `SENTINEL_MAIL_FROM` (adresse d'expédition vérifiée chez le fournisseur) et, au choix, l'API HTTPS Brevo
+     via `SENTINEL_BREVO_API_KEY` (prioritaire ; indispensable sur Railway Free/Trial/Hobby, qui bloquent le
+     SMTP sortant) ou SMTP via `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`,
+     `SPRING_MAIL_PASSWORD`.
 8. **Réglages par dépôt** : un fichier `.prsentinel.yml` à la racine exclut des chemins de l'analyse
    (`ignorer: ["eval/**", "vendor/**"]`, motifs glob). Il est lu sur la branche **cible** de la PR, jamais sur
    la PR elle-même (une PR ne peut pas masquer son propre code) ; un fichier invalide n'exclut rien ; les
