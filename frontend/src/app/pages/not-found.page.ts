@@ -40,7 +40,6 @@ import { Logo } from '../ui/logo';
       display: grid;
       grid-template-rows: auto 1fr;
       padding: 1.5rem max(5vw, 16px);
-      outline: none;
     }
     .plain {
       text-decoration: none;
