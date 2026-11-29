@@ -99,6 +99,56 @@ class DashboardControllerTest extends PostgresTestBase {
     }
 
     @Test
+    void searchByRepositoryOrPullRequestNumberAndPeriod() throws Exception {
+        mvc.perform(authed("/api/reviews?q=widg")).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].depot").value("acme/widgets"));
+        mvc.perform(authed("/api/reviews").param("q", "#7")).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].pr").value(7));
+        mvc.perform(authed("/api/reviews?q=2")).andExpect(jsonPath("$.length()").value(1)); // PR #2
+        mvc.perform(authed("/api/reviews").param("q", "%")).andExpect(jsonPath("$.length()").value(0)); // joker pris littéralement
+        mvc.perform(authed("/api/reviews?q=acme_")).andExpect(jsonPath("$.length()").value(0));
+        jdbc.sql("UPDATE review SET debut = now() - interval '40 days' WHERE id = ?").param(critical).update();
+        String today = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString();
+        String old = java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(40).toString();
+        mvc.perform(authed("/api/reviews?depuis=" + today)).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].depot").value("acme/other"));
+        mvc.perform(authed("/api/reviews?jusqu=" + old)).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].depot").value("acme/widgets"));
+        mvc.perform(authed("/api/reviews?depuis=pas-une-date")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void csvExportUsesTheSameFiltersAndNeutralisesFormulas() throws Exception {
+        var res = mvc.perform(authed("/api/reviews/export?q=widgets")).andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("text/csv")))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("attachment")))
+                .andReturn().getResponse();
+        res.setCharacterEncoding("UTF-8");
+        String[] lines = res.getContentAsString().split("\r\n");
+        assertThat(lines).hasSize(2);
+        assertThat(lines[0]).startsWith("\uFEFFid;depot;pr");
+        assertThat(lines[1]).contains("\"acme/widgets\";7;").contains(";oui;").endsWith("\"CRITIQUE\"");
+        assertThat(DashboardController.cell("=HYPERLINK(\"x\")")).isEqualTo("\"'=HYPERLINK(\"\"x\"\")\"");
+        assertThat(DashboardController.cell("+1")).isEqualTo("\"'+1\"");
+        assertThat(DashboardController.cell("@cmd")).isEqualTo("\"'@cmd\"");
+        assertThat(DashboardController.cell("acme/app")).isEqualTo("\"acme/app\"");
+    }
+
+    @Test
+    void dailyTrendCoversEveryDayOfThePeriod() throws Exception {
+        String body = mvc.perform(authed("/api/metrics/trend?jours=30")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(30))
+                .andExpect(jsonPath("$[29].jour").value(java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()))
+                .andExpect(jsonPath("$[29].revues").value(2))
+                .andExpect(jsonPath("$[29].critique").value(1))
+                .andExpect(jsonPath("$[29].ecartees").value(1))
+                .andExpect(jsonPath("$[0].revues").value(0))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(body).contains("\"coutUsd\"");
+        mvc.perform(authed("/api/metrics/trend?jours=1000")).andExpect(jsonPath("$.length()").value(180));
+    }
+
+    @Test
     void onboardingForTheOperator() throws Exception {
         mvc.perform(authed("/api/onboarding")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.installUrl").doesNotExist()) // slug non configuré : pas de lien

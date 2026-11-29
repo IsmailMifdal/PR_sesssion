@@ -54,6 +54,11 @@ export class ApiService {
     return this.http.post<void>(this.url(`/notifications/${installationId}/test-${channel}`), null);
   }
 
+  /** Export CSV des revues, avec les mêmes filtres que la liste. */
+  exportReviews(filters: Record<string, string>): Observable<Blob> {
+    return this.http.get(this.url('/reviews/export'), { params: filters, responseType: 'blob' });
+  }
+
   /** Toutes mes données (RGPD, droit d'accès et portabilité). */
   exportMyData(): Observable<Blob> {
     return this.http.get(this.url('/me/export'), { responseType: 'blob' });
