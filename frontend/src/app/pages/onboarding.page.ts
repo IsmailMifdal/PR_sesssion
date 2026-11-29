@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -43,28 +44,27 @@ git push -u origin pr-sentinel-demo`;
 @Component({
   selector: 'app-onboarding',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon],
+  imports: [TPipe, RouterLink, Icon],
   template: `
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>Démarrage</h1>
+          <h1>{{ 'Démarrage' | t }}</h1>
           <p>
-            Quatre étapes, environ cinq minutes, jusqu'au premier verdict sur une vraie pull
-            request.
+            {{ "Quatre étapes, environ cinq minutes, jusqu'au premier verdict sur une vraie pull request." | t }}
           </p>
         </div>
         <a class="btn" routerLink="/console/revues/demo"
-          ><app-icon name="spark" [size]="16" /> Voir un exemple de revue</a
+          ><app-icon name="spark" [size]="16" /> {{ 'Voir un exemple de revue' | t }}</a
         >
       </div>
 
       @if (state.value(); as o) {
         <div class="card progress-card">
           <div class="p-top">
-            <strong>{{ doneCount() }} / 4 étapes</strong>
+            <strong>{{ '{n} / 4 étapes' | t: { n: doneCount() } }}</strong>
             @if (doneCount() === 4) {
-              <span class="status ok">Tout est prêt</span>
+              <span class="status ok">{{ 'Tout est prêt' | t }}</span>
             }
           </div>
           <div class="meter"><span [style.width.%]="doneCount() * 25"></span></div>
@@ -85,28 +85,26 @@ git push -u origin pr-sentinel-demo`;
               }
             </span>
             <div class="body">
-              <h2>Installer PR Sentinel sur GitHub</h2>
+              <h2>{{ 'Installer PR Sentinel sur GitHub' | t }}</h2>
               <p class="text-2">
-                Sur votre compte ou votre organisation. Permissions minimales : lecture du code,
-                écriture des commentaires de revue et des checks.
+                {{ 'Sur votre compte ou votre organisation. Permissions minimales : lecture du code, écriture des commentaires de revue et des checks.' | t }}
               </p>
               @if (o.installations > 0) {
-                <p class="ok-line">{{ o.installations }} installation(s) détectée(s).</p>
+                <p class="ok-line">{{ '{n} installation(s) détectée(s).' | t: { n: o.installations } }}</p>
               } @else if (o.installUrl) {
                 <div class="row">
                   <a class="btn primary" [href]="o.installUrl"
-                    ><app-icon name="git" [size]="16" /> Installer la GitHub App</a
+                    ><app-icon name="git" [size]="16" /> {{ 'Installer la GitHub App' | t }}</a
                   >
                   @if (!admin()) {
                     <button type="button" class="btn ghost" (click)="resync()">
-                      Déjà installée ? Actualiser
+                      {{ 'Déjà installée ? Actualiser' | t }}
                     </button>
                   }
                 </div>
               } @else {
                 <p class="muted">
-                  Lien d'installation non configuré (SENTINEL_GITHUB_APP_SLUG) : demandez-le à
-                  l'administrateur.
+                  {{ "Lien d'installation non configuré (SENTINEL_GITHUB_APP_SLUG) : demandez-le à l'administrateur." | t }}
                 </p>
               }
             </div>
@@ -122,21 +120,20 @@ git push -u origin pr-sentinel-demo`;
               }
             </span>
             <div class="body">
-              <h2>Choisir les dépôts à surveiller</h2>
+              <h2>{{ 'Choisir les dépôts à surveiller' | t }}</h2>
               <p class="text-2">
-                Pendant l'installation, choisissez « All repositories » ou une sélection. Seules les
-                pull requests de ces dépôts sont analysées.
+                {{ "Pendant l'installation, choisissez « All repositories » ou une sélection. Seules les pull requests de ces dépôts sont analysées." | t }}
               </p>
               @if (o.depots > 0) {
                 <p class="ok-line">
-                  {{ o.depots }} dépôt(s) surveillé(s).
+                  {{ '{n} dépôt(s) surveillé(s).' | t: { n: o.depots } }}
                   @if (o.installUrl) {
-                    <a [href]="o.installUrl">Modifier la sélection</a>
+                    <a [href]="o.installUrl">{{ 'Modifier la sélection' | t }}</a>
                   }
                 </p>
               } @else if (o.installations > 0 && !admin()) {
                 <button type="button" class="btn" (click)="resync()">
-                  Actualiser après avoir choisi les dépôts
+                  {{ 'Actualiser après avoir choisi les dépôts' | t }}
                 </button>
               }
             </div>
@@ -152,28 +149,25 @@ git push -u origin pr-sentinel-demo`;
               }
             </span>
             <div class="body">
-              <h2>Ouvrir une pull request de démonstration</h2>
+              <h2>{{ 'Ouvrir une pull request de démonstration' | t }}</h2>
               <p class="text-2">
-                Dans un clone d'un dépôt surveillé, ces commandes ajoutent sur une nouvelle branche
-                un fichier contenant une injection SQL volontaire. Ouvrez ensuite la pull request
-                sur GitHub, sans la fusionner.
+                {{ "Dans un clone d'un dépôt surveillé, ces commandes ajoutent sur une nouvelle branche un fichier contenant une injection SQL volontaire. Ouvrez ensuite la pull request sur GitHub, sans la fusionner." | t }}
               </p>
               @if (o.revues === 0) {
                 <div class="snippet">
                   <pre class="code"><code>{{ commands }}</code></pre>
                   <button type="button" class="btn copy" (click)="copy()">
                     <app-icon [name]="copied() ? 'check' : 'code'" [size]="15" />
-                    {{ copied() ? 'Copié' : 'Copier' }}
+                    {{ (copied() ? 'Copié' : 'Copier') | t }}
                   </button>
                 </div>
                 @if (o.depots > 0) {
                   <p class="waiting">
-                    <span class="pulse" aria-hidden="true"></span> En attente de la première revue…
-                    (actualisation automatique)
+                    <span class="pulse" aria-hidden="true"></span> {{ 'En attente de la première revue… (actualisation automatique)' | t }}
                   </p>
                 }
               } @else {
-                <p class="ok-line">Première revue reçue.</p>
+                <p class="ok-line">{{ 'Première revue reçue.' | t }}</p>
               }
             </div>
           </li>
@@ -192,21 +186,20 @@ git push -u origin pr-sentinel-demo`;
               }
             </span>
             <div class="body">
-              <h2>Lire le premier verdict</h2>
+              <h2>{{ 'Lire le premier verdict' | t }}</h2>
               <p class="text-2">
-                Sur GitHub : un commentaire sur la ligne fautive avec le correctif, et un check qui
-                bloque la fusion. Ici : le détail, la confiance et le coût de la revue.
+                {{ 'Sur GitHub : un commentaire sur la ligne fautive avec le correctif, et un check qui bloque la fusion. Ici : le détail, la confiance et le coût de la revue.' | t }}
               </p>
               @if (o.premiereRevueId !== null) {
                 <a class="btn primary" [routerLink]="['/console/revues', o.premiereRevueId]"
-                  >Ouvrir la revue <app-icon name="arrowRight" [size]="16"
+                  >{{ 'Ouvrir la revue' | t }} <app-icon name="arrowRight" [size]="16"
                 /></a>
               }
             </div>
           </li>
         </ol>
       } @else if (state.error()) {
-        <div class="card empty error" role="alert">Chargement impossible.</div>
+        <div class="card empty error" role="alert">{{ 'Chargement impossible.' | t }}</div>
       } @else {
         <div class="skeleton" style="height: 320px"></div>
       }

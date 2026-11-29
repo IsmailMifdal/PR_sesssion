@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../api.service';
@@ -11,17 +12,17 @@ import { Logo } from '../ui/logo';
 @Component({
   selector: 'app-auth-callback',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Logo],
+  imports: [TPipe, RouterLink, Logo],
   template: `
     <main id="contenu" tabindex="-1" class="center">
       <div class="card box">
         <app-logo />
         @if (error()) {
-          <p class="error" role="alert">{{ error() }}</p>
-          <a class="btn primary" routerLink="/connexion">Réessayer</a>
+          <p class="error" role="alert">{{ error() | t }}</p>
+          <a class="btn primary" routerLink="/connexion">{{ 'Réessayer' | t }}</a>
         } @else {
           <div class="spinner" aria-hidden="true"></div>
-          <p class="text-2">Connexion en cours…</p>
+          <p class="text-2">{{ 'Connexion en cours…' | t }}</p>
         }
       </div>
     </main>

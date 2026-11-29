@@ -3,32 +3,33 @@ import { RouterLink } from '@angular/router';
 import { SessionService } from '../session.service';
 import { Icon } from '../ui/icon';
 import { Logo } from '../ui/logo';
+import { TPipe } from '../i18n/i18n';
 
 /** Adresse inconnue : une vraie page, plutôt qu'une redirection silencieuse vers l'accueil. */
 @Component({
   selector: 'app-not-found',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo],
+  imports: [RouterLink, Icon, Logo, TPipe],
   template: `
     <main id="contenu" tabindex="-1" class="nf">
       <a routerLink="/" class="plain"><app-logo /></a>
       <div class="box">
         <p class="code" aria-hidden="true">404</p>
-        <h1>Cette page n'existe pas</h1>
+        <h1>{{ "Cette page n'existe pas" | t }}</h1>
         <p class="text-2">
-          Le lien est peut-être ancien ou mal recopié. Rien n'est cassé de votre côté.
+          {{ "Le lien est peut-être ancien ou mal recopié. Rien n'est cassé de votre côté." | t }}
         </p>
         <div class="actions">
           @if (session.connected()) {
             <a class="btn primary" routerLink="/console"
-              >Ouvrir la console <app-icon name="arrowRight" [size]="16"
+              >{{ 'Ouvrir la console' | t }} <app-icon name="arrowRight" [size]="16"
             /></a>
-            <a class="btn" routerLink="/console/revues">Voir les revues</a>
+            <a class="btn" routerLink="/console/revues">{{ 'Voir les revues' | t }}</a>
           } @else {
             <a class="btn primary" routerLink="/"
-              >Retour à l'accueil <app-icon name="arrowRight" [size]="16"
+              >{{ "Retour à l'accueil" | t }} <app-icon name="arrowRight" [size]="16"
             /></a>
-            <a class="btn" routerLink="/connexion">Se connecter</a>
+            <a class="btn" routerLink="/connexion">{{ 'Se connecter' | t }}</a>
           }
         </div>
       </div>

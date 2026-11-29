@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { ThemeService } from './ui/theme.service';
+import { TPipe } from './i18n/i18n';
 
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, TPipe],
   template: `
-    <a class="skip" href="#contenu" (click)="skip($event)">Aller au contenu</a>
+    <a class="skip" href="#contenu" (click)="skip($event)">{{ 'Aller au contenu' | t }}</a>
     <router-outlet />
     <!-- Annonce le titre de la nouvelle page aux lecteurs d'écran (navigation sans rechargement). -->
     <p class="sr-only" aria-live="polite" aria-atomic="true">{{ announced() }}</p>

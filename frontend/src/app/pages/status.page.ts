@@ -113,7 +113,7 @@ export function duration(seconds: number): string {
     .state { display: inline-flex; align-items: center; gap: .45rem; font-weight: 600; font-size: .85rem; white-space: nowrap; }
     .state i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
     .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; }
-    .kpi { display: grid; gap: .3rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 10px;
+    .kpi { display: grid; grid-template-rows: 1fr auto; gap: .3rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 10px;
       background: var(--surface); font-size: .85rem; }
     .kpi strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
   `,
