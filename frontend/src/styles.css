@@ -182,5 +182,7 @@ pre.code { margin: 0; padding: .9rem 1rem; background: var(--surface-sunken); bo
   color: var(--on-accent); font-weight: 600; transform: translateY(-160%); transition: transform .15s; }
 .skip:focus { transform: none; text-decoration: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-[tabindex="-1"]:focus { outline: none; }
+/* Cible d'un saut (« Aller au contenu ») : pas de contour au clic, mais un repère visible au clavier. */
+[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+main[tabindex="-1"]:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 0; }
 @media (prefers-reduced-motion: reduce) { .skip { transition: none; } }
