@@ -1,11 +1,12 @@
 import { Injectable, Pipe, PipeTransform, inject } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { RouterStateSnapshot, TitleStrategy } from '@angular/router';
-import { EN } from './en';
+// Dictionnaire en JSON : des données, pas du code (clé = texte français exact, valeur = traduction).
+import EN from './en.json';
 
 /**
  * Langue de l'interface : français (texte source) ou anglais. Les textes sont écrits en français dans les
- * gabarits et traduits par le dictionnaire {@link EN} ; un texte absent du dictionnaire reste en français.
+ * gabarits et traduits par le dictionnaire anglais (en.json) ; un texte absent du dictionnaire reste en français.
  *
  * La langue est lue une fois au démarrage (préférence enregistrée) : en changer recharge la page, ce qui met
  * aussi à jour les formats de date et de nombre (LOCALE_ID).

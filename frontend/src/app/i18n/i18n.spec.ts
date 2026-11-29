@@ -1,4 +1,5 @@
-import { EN } from './en';
+// Dictionnaire en JSON : des données, pas du code (clé = texte français exact, valeur = traduction).
+import EN from './en.json';
 import { localeId, storedLang, t } from './i18n';
 
 describe('i18n', () => {
