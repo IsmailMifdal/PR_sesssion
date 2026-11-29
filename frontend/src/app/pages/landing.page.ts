@@ -17,6 +17,7 @@ import { Logo } from '../ui/logo';
         <a href="#fonctionnement" class="hide-sm">Fonctionnement</a>
         <a href="#resultats" class="hide-sm">Résultats</a>
         <a href="#offres" class="hide-sm">Offres</a>
+        <a href="#faq" class="hide-sm">FAQ</a>
         <button type="button" class="btn ghost iconic" (click)="theme.toggle()"
                 [attr.aria-label]="theme.theme() === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'">
           <app-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" />
@@ -27,6 +28,7 @@ import { Logo } from '../ui/logo';
       </nav>
     </header>
 
+    <main id="contenu" tabindex="-1">
     <section class="hero wrap">
       <div class="hero-copy">
         <span class="eyebrow"><app-icon name="spark" [size]="14" /> Revue de sécurité assistée par IA</span>
@@ -90,6 +92,20 @@ import { Logo } from '../ui/logo';
           </li>
         }
       </ol>
+    </section>
+
+    <section id="console" class="wrap block">
+      <div class="block-head">
+        <span class="eyebrow">La console</span>
+        <h2>Chaque revue, détaillée et vérifiable</h2>
+        <p class="text-2">Verdict, gravité, explication, correctif et coût exact de chaque pull request, dans une console
+          multi-comptes où chacun ne voit que ses dépôts.</p>
+      </div>
+      <figure class="shot">
+        <img src="console.png" width="1280" height="800" loading="lazy" decoding="async"
+             alt="Console PR Sentinel : revue d'une pull request avec une injection SQL critique, son correctif et la jauge de confiance" />
+        <figcaption class="muted small">Capture de la console, avec des données d'exemple.</figcaption>
+      </figure>
     </section>
 
     <section id="resultats" class="wrap block">
@@ -163,12 +179,28 @@ import { Logo } from '../ui/logo';
       <p class="muted small center">Prix hors taxes, indicatifs : le montant exact figure sur la page de paiement Stripe.</p>
     </section>
 
+    <section id="faq" class="wrap block">
+      <div class="block-head">
+        <span class="eyebrow">Questions fréquentes</span>
+        <h2>Ce que les équipes nous demandent avant d'installer</h2>
+      </div>
+      <div class="faq">
+        @for (q of faq; track q.q) {
+          <details>
+            <summary>{{ q.q }}</summary>
+            <p class="text-2">{{ q.a }}</p>
+          </details>
+        }
+      </div>
+    </section>
+
     <section class="wrap final card">
       <h2>Arrêtez de trier les alertes à la main.</h2>
       <p class="text-2">Installez la GitHub App, ouvrez une pull request : le premier verdict arrive avant la fin de votre café.</p>
       <a class="btn primary lg" [routerLink]="session.connected() ? '/console' : '/connexion'">
         Commencer <app-icon name="arrowRight" /></a>
     </section>
+    </main>
 
     <footer class="wrap foot">
       <app-logo />
@@ -257,6 +289,14 @@ import { Logo } from '../ui/logo';
     .plan li { display: flex; gap: .45rem; align-items: flex-start; }
     .plan .btn { justify-content: center; }
 
+    .shot { margin: 0; display: grid; gap: .6rem; }
+    .shot img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--border); box-shadow: var(--shadow); }
+    .faq { display: grid; gap: .6rem; max-width: 52rem; }
+    .faq details { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: .2rem 1.1rem; }
+    .faq summary { cursor: pointer; font-weight: 600; padding: .8rem 0; list-style-position: inside; }
+    .faq summary:focus-visible { outline-offset: 4px; }
+    .faq details[open] summary { color: var(--accent); }
+    .faq details p { padding-bottom: 1rem; max-width: 70ch; }
     .final { margin-top: clamp(3rem, 8vw, 5.5rem); padding: clamp(1.75rem, 5vw, 3rem); text-align: center; display: grid; gap: .9rem;
       justify-items: center; background: linear-gradient(180deg, var(--accent-soft), var(--surface)); }
     .final h2 { font-size: clamp(1.4rem, 3vw, 2rem); letter-spacing: -0.03em; }
@@ -302,6 +342,16 @@ export class LandingPage {
     { icon: 'code', title: 'Correctifs applicables', text: 'Suggestions GitHub multi-lignes, ancrées sur les bonnes lignes et à la bonne indentation.' },
     { icon: 'alert', title: 'Garde-fous contre l’injection', text: 'Une instruction glissée dans le code ne suffit pas à faire taire une alerte grave : le modèle fort doit confirmer.' },
     { icon: 'coin', title: 'Budget plafonné', text: 'Plafond de coût et de durée par PR ; chaque revue affiche ses jetons et son coût exacts.' },
+  ];
+
+  protected readonly faq = [
+    { q: 'Mon code est-il conservé ?', a: "Non. Le dépôt est cloné dans un dossier temporaire le temps de l'analyse, puis effacé. Nous gardons seulement l'emplacement, la règle, le verdict et l'explication de chaque alerte, pendant 365 jours au plus." },
+    { q: "Qu'est-ce qui est envoyé au modèle d'IA ?", a: "Quelques lignes autour de chaque alerte, jamais le dépôt entier. Les secrets détectés sont masqués avant l'envoi et les fichiers sensibles (.env, clés) ne sont jamais lus. Le tri utilise les modèles d'OpenAI via leur API." },
+    { q: "Quels langages sont couverts ?", a: "Le code Java et TypeScript/JavaScript (règles Semgrep, dont le Top 10 OWASP), les secrets dans tous les fichiers (Gitleaks) et les dépendances vulnérables des principaux écosystèmes (Trivy)." },
+    { q: "Et si l'agent se trompe ?", a: "Cela arrive : sur 10 PR jamais vues pendant la mise au point, 20 % des alertes restantes étaient encore fausses, mais aucune faille n'a été manquée. Les cas graves sont confirmés par un second modèle, le check reste bloquant en cas de doute, et un 👎 sur un verdict nous signale l'erreur." },
+    { q: 'Combien de temps pour installer ?', a: "Environ cinq minutes : installer la GitHub App, choisir les dépôts, ouvrir une pull request. Rien à ajouter à votre CI." },
+    { q: 'Peut-on exclure des dossiers ?', a: "Oui, avec un fichier .prsentinel.yml à la racine du dépôt (dossiers de tests, code tiers). Il est lu sur la branche cible, pour qu'une PR ne puisse pas s'exclure elle-même ; les secrets restent toujours signalés." },
+    { q: 'Comment résilier ?', a: "Depuis la console, en un clic, sans engagement : l'abonnement s'arrête à la fin de la période payée. Désinstaller l'app sur GitHub efface aussitôt les données du compte." },
   ];
 
   protected readonly plans = [

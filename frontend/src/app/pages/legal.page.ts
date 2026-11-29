@@ -22,7 +22,7 @@ import { LEGAL, SOUS_TRAITANTS } from './legal';
       </nav>
     </header>
 
-    <article class="doc wrap">
+    <main id="contenu" tabindex="-1" class="doc wrap">
       @switch (doc()) {
         @case ('confidentialite') {
           <h1>Politique de confidentialité</h1>
@@ -249,7 +249,7 @@ import { LEGAL, SOUS_TRAITANTS } from './legal';
           </p>
         }
       }
-    </article>
+    </main>
 
     <footer class="wrap foot">
       <a routerLink="/">← Retour au site</a>

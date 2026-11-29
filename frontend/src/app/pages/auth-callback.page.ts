@@ -13,7 +13,7 @@ import { Logo } from '../ui/logo';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Logo],
   template: `
-    <main class="center">
+    <main id="contenu" tabindex="-1" class="center">
       <div class="card box">
         <app-logo />
         @if (error()) {

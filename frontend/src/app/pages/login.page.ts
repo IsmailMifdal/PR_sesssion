@@ -23,7 +23,7 @@ import { Logo } from '../ui/logo';
         <span class="muted small">La session reste dans cet onglet et expire au bout de 8 heures.</span>
       </aside>
 
-      <main class="form-side">
+      <main id="contenu" tabindex="-1" class="form-side">
         <div class="card form">
           <div class="head">
             <span class="lock"><app-icon name="lock" [size]="20" /></span>
@@ -150,6 +150,6 @@ export class LoginPage {
   }
 }
 
-function secureUrl(url: string): boolean {
+export function secureUrl(url: string): boolean {
   return /^https:\/\/[^\s]+$/.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(url);
 }

@@ -45,5 +45,6 @@ export const routes: Routes = [
   { path: 'revues', redirectTo: 'console/revues' },
   { path: 'revues/:id', redirectTo: 'console/revues/:id' },
   { path: 'metriques', redirectTo: 'console/evaluation' },
-  { path: '**', redirectTo: '' },
+  { path: '**', title: 'Page introuvable · PR Sentinel',
+    loadComponent: () => import('./pages/not-found.page').then((m) => m.NotFoundPage) },
 ];
