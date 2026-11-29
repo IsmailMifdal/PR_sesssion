@@ -66,7 +66,7 @@ import { Logo } from '../ui/logo';
         </div>
       </aside>
 
-      <main class="content">
+      <main id="contenu" tabindex="-1" class="content">
         <router-outlet />
       </main>
     </div>
