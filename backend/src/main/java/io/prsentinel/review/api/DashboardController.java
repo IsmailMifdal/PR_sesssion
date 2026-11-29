@@ -7,12 +7,15 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -85,24 +88,152 @@ public class DashboardController {
                 rs.getString("gravite_max"));
     }
 
-    @GetMapping("/reviews")
-    public List<ReviewSummary> reviews(@RequestAttribute(Viewer.ATTR) Viewer viewer,
-            @RequestParam(required = false) String depot,
-            @RequestParam(required = false) String gravite, @RequestParam(defaultValue = "50") int limit,
-            @RequestParam(defaultValue = "0") int offset) {
-        String g = gravite != null && GRAVITES.contains(gravite) ? gravite : null;
+    /** Filtres de la liste des revues : recherche (dépôt ou numéro de PR), gravité, période (dates UTC incluses). */
+    record Filters(String depot, String gravite, String q, LocalDate depuis, LocalDate jusqu) {
+
+        String grav() {
+            return gravite != null && GRAVITES.contains(gravite) ? gravite : null;
+        }
+
+        /** Motif ILIKE où les jokers saisis (%, _) sont pris littéralement. */
+        String like() {
+            return q == null || q.isBlank() ? null
+                    : "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        }
+
+        /** « 42 » ou « #42 » : recherche aussi par numéro de PR. */
+        Integer prNumber() {
+            String t = q == null ? "" : q.strip().replaceFirst("^#", "");
+            return t.matches("\\d{1,9}") ? Integer.valueOf(t) : null;
+        }
+    }
+
+    private List<ReviewSummary> filtered(Viewer viewer, Filters f, int limit, int offset) {
         return jdbc.sql(SUMMARY_SQL + """
                 WHERE """ + VISIBLE + """
                   AND (:depot::text IS NULL OR p.nom_complet = :depot)
                   AND (:gravite::text IS NULL OR EXISTS (SELECT 1 FROM finding f2 JOIN verdict v2 ON v2.finding_id = f2.id
                        WHERE f2.review_id = r.id AND v2.gravite = :gravite AND v2.decision <> 'FAUX_POSITIF'))
+                  AND (:qlike::text IS NULL OR p.nom_complet ILIKE :qlike OR r.pr_numero = :qnum)
+                  AND (:depuis::date IS NULL OR r.debut >= :depuis::date)
+                  AND (:jusqu::date IS NULL OR r.debut < :jusqu::date + 1)
                 GROUP BY r.id, p.nom_complet
                 ORDER BY r.debut DESC, r.id DESC
                 LIMIT :limit OFFSET :offset""")
                 .param("admin", viewer.admin()).param("uid", viewer.userId())
-                .param("depot", depot).param("gravite", g)
-                .param("limit", Math.clamp(limit, 1, 200)).param("offset", Math.max(0, offset))
+                .param("depot", f.depot()).param("gravite", f.grav())
+                .param("qlike", f.like()).param("qnum", f.prNumber())
+                .param("depuis", f.depuis()).param("jusqu", f.jusqu())
+                .param("limit", limit).param("offset", Math.max(0, offset))
                 .query(this::summary).list();
+    }
+
+    @GetMapping("/reviews")
+    public List<ReviewSummary> reviews(@RequestAttribute(Viewer.ATTR) Viewer viewer,
+            @RequestParam(required = false) String depot, @RequestParam(required = false) String gravite,
+            @RequestParam(required = false) String q, @RequestParam(required = false) LocalDate depuis,
+            @RequestParam(required = false) LocalDate jusqu, @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        return filtered(viewer, new Filters(depot, gravite, q, depuis, jusqu), Math.clamp(limit, 1, 200), offset);
+    }
+
+    static final int EXPORT_MAX = 5000;
+
+    /** Export CSV des revues (mêmes filtres), pour un tableur. */
+    @GetMapping("/reviews/export")
+    public ResponseEntity<String> export(@RequestAttribute(Viewer.ATTR) Viewer viewer,
+            @RequestParam(required = false) String depot, @RequestParam(required = false) String gravite,
+            @RequestParam(required = false) String q, @RequestParam(required = false) LocalDate depuis,
+            @RequestParam(required = false) LocalDate jusqu) {
+        var rows = filtered(viewer, new Filters(depot, gravite, q, depuis, jusqu), EXPORT_MAX, 0);
+        StringBuilder csv = new StringBuilder("\uFEFF"); // BOM : accents corrects dans Excel
+        csv.append("id;depot;pr;commit;statut;debut_utc;duree_s;cout_usd;bloquante;alertes;vrais_problemes;a_verifier;"
+                + "fausses_alertes;gravite_max\r\n");
+        for (var r : rows) {
+            csv.append(String.join(";", List.of(String.valueOf(r.id()), cell(r.depot()), String.valueOf(r.pr()),
+                    cell(r.commit()), cell(r.statut()), r.debut() == null ? "" : r.debut().toInstant().toString(),
+                    r.dureeS() == null ? "" : String.valueOf(Math.round(r.dureeS())),
+                    r.coutUsd() == null ? "" : r.coutUsd().toPlainString(), r.bloquante() ? "oui" : "non",
+                    String.valueOf(r.alertes()), String.valueOf(r.vraisProblemes()), String.valueOf(r.aVerifier()),
+                    String.valueOf(r.fauxPositifs()), cell(r.graviteMax())))).append("\r\n");
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "text/csv; charset=utf-8")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"pr-sentinel-revues.csv\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(csv.toString());
+    }
+
+    /**
+     * Cellule CSV sûre : guillemets doublés, et une apostrophe devant =, +, -, @, tabulation ou retour chariot pour
+     * qu'un tableur n'exécute jamais de formule venue d'un nom de dépôt ou de fichier.
+     */
+    static String cell(String v) {
+        if (v == null) {
+            return "";
+        }
+        String s = v;
+        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) {
+            s = "'" + s;
+        }
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    public record TrendDay(LocalDate jour, int revues, int critique, int haute, int moyenne, int basse, int ecartees,
+            BigDecimal coutUsd) {}
+
+    /** Tendance par jour (UTC) sur les {@code jours} derniers jours, jours vides compris. */
+    @GetMapping("/metrics/trend")
+    public List<TrendDay> trend(@RequestAttribute(Viewer.ATTR) Viewer viewer,
+            @RequestParam(defaultValue = "30") int jours) {
+        int n = Math.clamp(jours, 7, 180);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate first = today.minusDays(n - 1L);
+        Map<LocalDate, int[]> counts = new LinkedHashMap<>();
+        Map<LocalDate, BigDecimal> cost = new LinkedHashMap<>();
+        for (LocalDate d = first; !d.isAfter(today); d = d.plusDays(1)) {
+            counts.put(d, new int[6]);
+            cost.put(d, BigDecimal.ZERO);
+        }
+        jdbc.sql("""
+                SELECT (r.debut AT TIME ZONE 'UTC')::date AS jour, count(*) AS n, coalesce(sum(r.cout_usd), 0) AS cout
+                FROM review r JOIN repository p ON p.id = r.repository_id
+                WHERE r.statut <> 'IGNOREE' AND r.debut >= :first::date AND """ + VISIBLE + " GROUP BY 1")
+                .param("first", first).param("admin", viewer.admin()).param("uid", viewer.userId())
+                .query((rs, i) -> {
+                    LocalDate d = rs.getObject("jour", LocalDate.class);
+                    if (counts.containsKey(d)) {
+                        counts.get(d)[0] = rs.getInt("n");
+                        cost.put(d, rs.getBigDecimal("cout"));
+                    }
+                    return null;
+                }).list();
+        jdbc.sql("""
+                SELECT (r.debut AT TIME ZONE 'UTC')::date AS jour,
+                       count(*) FILTER (WHERE v.decision <> 'FAUX_POSITIF' AND v.gravite = 'CRITIQUE') AS c,
+                       count(*) FILTER (WHERE v.decision <> 'FAUX_POSITIF' AND v.gravite = 'HAUTE') AS h,
+                       count(*) FILTER (WHERE v.decision <> 'FAUX_POSITIF' AND v.gravite = 'MOYENNE') AS m,
+                       count(*) FILTER (WHERE v.decision <> 'FAUX_POSITIF' AND v.gravite = 'BASSE') AS b,
+                       count(*) FILTER (WHERE v.decision = 'FAUX_POSITIF') AS fp
+                FROM verdict v JOIN finding f ON f.id = v.finding_id JOIN review r ON r.id = f.review_id
+                JOIN repository p ON p.id = r.repository_id
+                WHERE r.debut >= :first::date AND """ + VISIBLE + " GROUP BY 1")
+                .param("first", first).param("admin", viewer.admin()).param("uid", viewer.userId())
+                .query((rs, i) -> {
+                    int[] c = counts.get(rs.getObject("jour", LocalDate.class));
+                    if (c != null) {
+                        c[1] = rs.getInt("c");
+                        c[2] = rs.getInt("h");
+                        c[3] = rs.getInt("m");
+                        c[4] = rs.getInt("b");
+                        c[5] = rs.getInt("fp");
+                    }
+                    return null;
+                }).list();
+        return counts.entrySet().stream().map(e -> {
+            int[] c = e.getValue();
+            return new TrendDay(e.getKey(), c[0], c[1], c[2], c[3], c[4], c[5], cost.get(e.getKey()));
+        }).toList();
     }
 
     @GetMapping("/reviews/{id}")

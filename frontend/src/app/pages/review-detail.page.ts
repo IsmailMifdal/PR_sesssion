@@ -8,6 +8,7 @@ import { GraviteBadge } from '../ui/gravite';
 import { Icon } from '../ui/icon';
 import { DEMO_REVIEW } from './demo';
 import { ApiService } from '../api.service';
+import { isTyping } from './reviews.page';
 
 const DECISION: Record<string, { label: string; cls: string }> = {
   VRAI_PROBLEME: { label: 'Vrai problème', cls: 'd-issue' },
@@ -17,6 +18,7 @@ const DECISION: Record<string, { label: string; cls: string }> = {
 
 @Component({
   selector: 'app-review-detail',
+  host: { '(document:keydown)': 'onKey($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, DecimalPipe, PercentPipe, DatePipe, GraviteBadge, Icon],
   template: `
@@ -67,22 +69,35 @@ const DECISION: Record<string, { label: string; cls: string }> = {
           }
         </div>
 
+        <p class="muted keys">Raccourcis : <kbd>j</kbd> alerte suivante, <kbd>k</kbd> alerte précédente.</p>
         <div class="findings">
           @for (a of visible(); track a.id) {
-            <article class="card finding" [class]="'card finding ' + sevClass(a)">
+            <article class="card finding" [class]="'card finding ' + sevClass(a)" tabindex="-1" [attr.data-i]="$index"
+                     [attr.aria-label]="'Alerte ' + ($index + 1) + ' sur ' + visible().length">
               <header>
                 <div class="f-title">
                   <app-gravite [value]="a.verdict?.gravite ?? null" />
                   <span [class]="'decision ' + decision(a).cls">{{ decision(a).label }}</span>
                 </div>
-                <span class="mono loc">{{ a.fichier }}{{ a.ligne ? ':' + a.ligne : '' }}</span>
+                @if (!demo() && lineUrl(d.revue.depot, d.revue.commit, a.fichier, a.ligne); as url) {
+                  <a class="mono loc" [href]="url" target="_blank" rel="noopener noreferrer"
+                     title="Ouvrir cette ligne sur GitHub, au commit analysé">{{ a.fichier }}{{ a.ligne ? ':' + a.ligne : '' }}
+                    <app-icon name="external" [size]="13" /></a>
+                } @else {
+                  <span class="mono loc">{{ a.fichier }}{{ a.ligne ? ':' + a.ligne : '' }}</span>
+                }
               </header>
               <p class="rule muted"><span class="mono">{{ a.outil }}</span> · <span class="mono">{{ a.regle }}</span> · sévérité outil {{ a.graviteOutil }}</p>
               @if (a.verdict; as v) {
                 <p class="expl">{{ v.explication }}</p>
                 @if (v.correctif) {
                   <div class="fix">
-                    <span class="fix-label"><app-icon name="code" [size]="15" /> Correctif proposé</span>
+                    <div class="fix-head">
+                      <span class="fix-label"><app-icon name="code" [size]="15" /> Correctif proposé</span>
+                      <button type="button" class="btn ghost copy" (click)="copy(a.id, v.correctif)">
+                        <app-icon [name]="copied() === a.id ? 'check' : 'code'" [size]="14" />
+                        {{ copied() === a.id ? 'Copié' : 'Copier' }}</button>
+                    </div>
                     <pre class="code"><code>{{ v.correctif }}</code></pre>
                   </div>
                 }
@@ -163,6 +178,15 @@ const DECISION: Record<string, { label: string; cls: string }> = {
     .rule { font-size: .78rem; overflow-wrap: anywhere; }
     .expl { line-height: 1.6; }
     .fix { display: grid; gap: .4rem; }
+    .fix-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+    .copy { height: 28px; font-size: .78rem; padding: 0 .55rem; }
+    a.loc { display: inline-flex; align-items: center; gap: .3rem; color: var(--text-2); }
+    a.loc:hover { color: var(--accent); }
+    .finding:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .keys { font-size: .8rem; }
+    .keys kbd { font: 600 .75rem var(--mono); padding: .05rem .4rem; border: 1px solid var(--border-strong); border-bottom-width: 2px;
+      border-radius: 5px; background: var(--surface-raised); }
+    @media (max-width: 600px) { .keys { display: none; } }
     .fix-label { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; font-weight: 560; color: var(--text-2); }
     .rate { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; border-top: 1px solid var(--border);
       padding-top: .7rem; }
@@ -269,6 +293,34 @@ export class ReviewDetailPage {
     this.saved.update((m) => ({ ...m, [id]: msg }));
   }
 
+  protected readonly copied = signal<number | null>(null);
+  private cursor = -1;
+
+  /** Lien vers la ligne au commit analysé : le code reste chez GitHub, lu avec les droits de la personne. */
+  protected lineUrl(depot: string, commit: string, fichier: string, ligne: number | null): string | null {
+    return githubLineUrl(depot, commit, fichier, ligne);
+  }
+
+  protected copy(id: number, text: string): void {
+    void navigator.clipboard?.writeText(text).then(() => {
+      this.copied.set(id);
+      setTimeout(() => this.copied.set(null), 2000);
+    });
+  }
+
+  /** j / k : alerte suivante / précédente (hors saisie). */
+  protected onKey(e: KeyboardEvent): void {
+    if ((e.key !== 'j' && e.key !== 'k') || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('article.finding'));
+    if (cards.length === 0) return;
+    e.preventDefault();
+    const current = cards.findIndex((c) => c === document.activeElement);
+    const from = current >= 0 ? current : this.cursor;
+    this.cursor = Math.max(0, Math.min(cards.length - 1, e.key === 'j' ? from + 1 : from - 1));
+    cards[this.cursor].focus();
+    cards[this.cursor].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
   protected prUrl(depot: string, pr: number): string | null {
     return /^[\w.-]+\/[\w.-]+$/.test(depot) ? `https://github.com/${depot}/pull/${pr}` : null;
   }
@@ -278,4 +330,11 @@ function select(all: FindingView[], f: string): FindingView[] {
   if (f === 'TOUT') return all;
   if (f === 'CRITIQUE') return all.filter((a) => a.verdict?.gravite === 'CRITIQUE' && a.verdict.decision !== 'FAUX_POSITIF');
   return all.filter((a) => a.verdict?.decision === f);
+}
+
+/** URL GitHub d'une ligne à un commit précis ; {@code null} si une donnée n'a pas la forme attendue. */
+export function githubLineUrl(depot: string, commit: string, fichier: string, ligne: number | null): string | null {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(depot) || !/^[0-9a-f]{40}$/.test(commit) || !fichier || fichier.includes('..')) return null;
+  const path = fichier.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
+  return `https://github.com/${depot}/blob/${commit}/${path}` + (ligne && ligne > 0 ? `#L${ligne}` : '');
 }

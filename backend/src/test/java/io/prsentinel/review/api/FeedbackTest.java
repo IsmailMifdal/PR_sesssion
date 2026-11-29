@@ -111,6 +111,18 @@ class FeedbackTest extends PostgresTestBase {
     }
 
     @Test
+    void searchExportAndTrendNeverShowOtherAccounts() throws Exception {
+        mvc.perform(get("/api/reviews?q=evil").header("Authorization", bearer)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/reviews/export").header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("evil-corp"))));
+        mvc.perform(get("/api/metrics/trend?jours=7").header("Authorization", bearer))
+                .andExpect(jsonPath("$[6].revues").value(1)); // seulement acme/widgets
+        mvc.perform(get("/api/metrics/trend?jours=7").header("Authorization", OPERATOR))
+                .andExpect(jsonPath("$[6].revues").value(2));
+    }
+
+    @Test
     void rejectsMissingVerdictAndTruncatesLongComments() throws Exception {
         mvc.perform(put("/api/findings/" + mine + "/feedback").header("Authorization", bearer)
                 .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());

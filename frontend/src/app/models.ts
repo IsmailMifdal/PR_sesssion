@@ -142,3 +142,14 @@ export interface Notifications {
   emailActif: boolean;
   comptes: NotificationAccount[];
 }
+
+export interface TrendDay {
+  jour: string;
+  revues: number;
+  critique: number;
+  haute: number;
+  moyenne: number;
+  basse: number;
+  ecartees: number;
+  coutUsd: number;
+}

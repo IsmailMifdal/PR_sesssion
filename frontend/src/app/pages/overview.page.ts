@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { httpResource } from '@angular/common/http';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { Metrics, ReviewSummary } from '../models';
+import { Metrics, ReviewSummary, TrendDay } from '../models';
 import { SessionService } from '../session.service';
 import { GRAVITES, GRAVITE_COLOR, GRAVITE_LABEL, GraviteBadge } from '../ui/gravite';
 import { Icon } from '../ui/icon';
@@ -73,6 +73,79 @@ import { Icon } from '../ui/icon';
             <span class="hint">webhook → revue publiée</span>
           </div>
         </div>
+
+        <section class="card trend">
+          <div class="card-head">
+            <h2>{{ trendTitle() }}</h2>
+            <span class="muted small">30 derniers jours</span>
+          </div>
+          <div class="card-body">
+            @if (trend.value(); as days) {
+              <ul class="legend inline">
+                @for (s of sevSeries; track s.key) {
+                  <li><span [class]="'sev ' + s.key.toLowerCase()"><i aria-hidden="true"></i>{{ s.label }}</span></li>
+                }
+              </ul>
+              <div class="chart" role="img" [attr.aria-label]="trendAria()">
+                <div class="grid-lines" aria-hidden="true">
+                  <span [style.bottom.%]="100"><b>{{ trendMax() }}</b></span>
+                  <span [style.bottom.%]="50"><b>{{ trendMax() / 2 | number: '1.0-1' }}</b></span>
+                  <span [style.bottom.%]="0"><b>0</b></span>
+                </div>
+                <div class="cols">
+                  @for (d of days; track d.jour) {
+                    <div class="col" tabindex="0" [attr.aria-label]="dayLabel(d)">
+                      <div class="stack" [style.height.%]="trendPct(total(d))">
+                        @for (s of sevSeries; track s.key) {
+                          @if (d[s.field] > 0) {
+                            <span [style.flex-grow]="d[s.field]" [style.background]="s.color"></span>
+                          }
+                        }
+                      </div>
+                      <div class="tip" aria-hidden="true">
+                        <strong>{{ d.jour | date: 'EEE d MMM' }}</strong>
+                        <span>{{ d.revues }} revue(s) · {{ total(d) }} vrai(s) problème(s)</span>
+                        <span>{{ d.ecartees }} fausse(s) alerte(s) écartée(s) · {{ d.coutUsd | number: '1.3-3' }}&nbsp;$</span>
+                      </div>
+                    </div>
+                  }
+                </div>
+              </div>
+              <div class="axis" aria-hidden="true">
+                <span>{{ days[0].jour | date: 'd MMM' }}</span><span>{{ days[14].jour | date: 'd MMM' }}</span>
+                <span>{{ days[days.length - 1].jour | date: 'd MMM' }}</span>
+              </div>
+              <div class="sums">
+                <div><b>{{ sum(days, 'revues') }}</b><span class="muted small">revues</span></div>
+                <div><b>{{ sumIssues(days) }}</b><span class="muted small">vrais problèmes</span></div>
+                <div><b>{{ sum(days, 'ecartees') }}</b><span class="muted small">fausses alertes écartées</span></div>
+                <div><b>{{ sumCost(days) | number: '1.2-2' }} $</b><span class="muted small">coût du modèle</span></div>
+              </div>
+              <details class="data">
+                <summary>Voir les données</summary>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Jour</th><th class="num">Revues</th><th class="num">Critiques</th><th class="num">Hautes</th>
+                      <th class="num">Moyennes</th><th class="num">Basses</th><th class="num">Écartées</th><th class="num">Coût</th></tr></thead>
+                    <tbody>
+                      @for (d of days; track d.jour) {
+                        @if (d.revues > 0) {
+                          <tr><td>{{ d.jour | date: 'd MMM' }}</td><td class="num">{{ d.revues }}</td><td class="num">{{ d.critique }}</td>
+                            <td class="num">{{ d.haute }}</td><td class="num">{{ d.moyenne }}</td><td class="num">{{ d.basse }}</td>
+                            <td class="num">{{ d.ecartees }}</td><td class="num">{{ d.coutUsd | number: '1.4-4' }} $</td></tr>
+                        }
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            } @else if (trend.error()) {
+              <p class="error small">Tendance indisponible.</p>
+            } @else {
+              <div class="skeleton" style="height: 180px"></div>
+            }
+          </div>
+        </section>
 
         <div class="grid two">
           <section class="card">
@@ -180,6 +253,29 @@ import { Icon } from '../ui/icon';
     </div>
   `,
   styles: `
+    .trend .legend.inline { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; list-style: none; padding: 0; margin: 0 0 .9rem; }
+    .chart { position: relative; height: 180px; margin-left: 2rem; }
+    .grid-lines span { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border); }
+    .grid-lines b { position: absolute; left: -2rem; transform: translateY(-50%); font-size: .72rem; font-weight: 500; color: var(--muted); width: 1.6rem; text-align: right; }
+    .cols { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; align-items: end; }
+    .col { position: relative; height: 100%; display: flex; align-items: flex-end; border-radius: 4px 4px 0 0; outline-offset: 2px; }
+    .col:hover { background: var(--surface-sunken); }
+    .stack { width: 100%; display: flex; flex-direction: column-reverse; gap: 2px; min-height: 0; }
+    .stack span { flex-basis: 0; min-height: 3px; }
+    .stack span:last-child { border-radius: 4px 4px 0 0; }
+    .tip { display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; width: max-content;
+      max-width: 15rem; background: var(--text); color: var(--bg); padding: .45rem .65rem; border-radius: 7px; font-size: .75rem;
+      line-height: 1.4; flex-direction: column; pointer-events: none; }
+    .col:hover .tip, .col:focus-visible .tip { display: flex; }
+    .col:nth-child(-n+5) .tip { left: 0; transform: none; }
+    .col:nth-last-child(-n+5) .tip { left: auto; right: 0; transform: none; }
+    .axis { display: flex; justify-content: space-between; margin: .4rem 0 0 2rem; font-size: .75rem; color: var(--muted); }
+    .sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(8em, 1fr)); gap: .75rem; margin-top: 1rem; padding-top: .9rem;
+      border-top: 1px solid var(--border); }
+    .sums div { display: grid; }
+    .sums b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+    .data { margin-top: .9rem; font-size: .85rem; }
+    .data summary { cursor: pointer; color: var(--text-2); }
     .small {
       font-size: 0.8rem;
     }
@@ -303,6 +399,49 @@ export class OverviewPage {
     params: { limit: '6' },
   }));
 
+  protected readonly trend = httpResource<TrendDay[]>(() => ({
+    url: `${this.session.apiUrl()}/api/metrics/trend`, params: { jours: '30' },
+  }));
+  protected readonly sevSeries: { key: string; label: string; color: string; field: 'critique' | 'haute' | 'moyenne' | 'basse' }[] = [
+    { key: 'CRITIQUE', label: GRAVITE_LABEL['CRITIQUE'], color: GRAVITE_COLOR['CRITIQUE'], field: 'critique' },
+    { key: 'HAUTE', label: GRAVITE_LABEL['HAUTE'], color: GRAVITE_COLOR['HAUTE'], field: 'haute' },
+    { key: 'MOYENNE', label: GRAVITE_LABEL['MOYENNE'], color: GRAVITE_COLOR['MOYENNE'], field: 'moyenne' },
+    { key: 'BASSE', label: GRAVITE_LABEL['BASSE'], color: GRAVITE_COLOR['BASSE'], field: 'basse' },
+  ];
+  protected readonly trendMax = computed(() => niceMax(Math.max(0, ...(this.trend.value() ?? []).map((d) => this.total(d)))));
+  protected readonly trendTitle = computed(() => {
+    const days = this.trend.value() ?? [];
+    const n = this.sumIssues(days);
+    if (n === 0) return 'Aucun vrai problème sur 30 jours';
+    const crit = days.reduce((a, d) => a + d.critique, 0);
+    return `${n} vrai${n > 1 ? 's' : ''} problème${n > 1 ? 's' : ''} en 30 jours, dont ${crit} critique${crit > 1 ? 's' : ''}`;
+  });
+  protected readonly trendAria = computed(() => `Vrais problèmes par jour et par gravité sur 30 jours. ${this.trendTitle()}.`);
+
+  protected total(d: TrendDay): number {
+    return d.critique + d.haute + d.moyenne + d.basse;
+  }
+
+  protected trendPct(n: number): number {
+    return this.trendMax() > 0 ? (n / this.trendMax()) * 100 : 0;
+  }
+
+  protected sum(days: TrendDay[], k: 'revues' | 'ecartees'): number {
+    return days.reduce((a, d) => a + d[k], 0);
+  }
+
+  protected sumIssues(days: TrendDay[]): number {
+    return days.reduce((a, d) => a + this.total(d), 0);
+  }
+
+  protected sumCost(days: TrendDay[]): number {
+    return days.reduce((a, d) => a + Number(d.coutUsd), 0);
+  }
+
+  protected dayLabel(d: TrendDay): string {
+    return `${d.jour} : ${d.revues} revue(s), ${d.critique} critique(s), ${d.haute} haute(s), ${d.moyenne} moyenne(s), ${d.basse} basse(s), ${d.ecartees} fausse(s) alerte(s) écartée(s)`;
+  }
+
   protected readonly sevSegments = computed(() => {
     const by = this.metrics.value()?.par_gravite ?? {};
     return GRAVITES.map((k) => ({
@@ -348,4 +487,11 @@ export class OverviewPage {
   protected share(n: number, total: number): string {
     return total > 0 ? `${Math.round((n / total) * 100)} %` : '—';
   }
+}
+
+/** Borne haute « ronde » de l'axe (1, 2, 5, 10, 20…), au moins 2 pour qu'un jour à 1 ne remplisse pas tout. */
+export function niceMax(v: number): number {
+  if (v <= 2) return 2;
+  const p = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 5, 10].map((m) => m * p).find((x) => x >= v) ?? 10 * p;
 }
