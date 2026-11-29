@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
@@ -12,7 +20,9 @@ export const PAGE_SIZE = 25;
 
 /** Premier jour (inclus) d'une période de {@code jours} jours se terminant aujourd'hui, au format AAAA-MM-JJ. */
 export function periodStart(jours: number, today = new Date()): string {
-  const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (jours - 1)));
+  const d = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (jours - 1)),
+  );
   return d.toISOString().slice(0, 10);
 }
 
@@ -30,33 +40,68 @@ export function isTyping(target: EventTarget | null): boolean {
   template: `
     <div class="page">
       <div class="page-head">
-        <div><h1>Revues</h1><p>Chaque pull request analysée, avec son verdict et son coût.</p></div>
+        <div>
+          <h1>Revues</h1>
+          <p>Chaque pull request analysée, avec son verdict et son coût.</p>
+        </div>
         <button type="button" class="btn" [disabled]="exporting()" (click)="exportCsv()">
-          <app-icon name="arrowRight" [size]="16" /> {{ exporting() ? 'Export…' : 'Exporter (CSV)' }}</button>
+          <app-icon name="arrowRight" [size]="16" />
+          {{ exporting() ? 'Export…' : 'Exporter (CSV)' }}
+        </button>
       </div>
 
       <div class="toolbar">
         <label class="search">
           <app-icon name="filter" [size]="16" />
           <span class="sr">Rechercher un dépôt ou une PR</span>
-          <input #search class="input" type="search" placeholder="Dépôt ou n° de PR" [value]="q()"
-                 (input)="onSearch($event)" (keydown.escape)="clearSearch()" aria-describedby="hint" />
+          <input
+            #search
+            class="input"
+            type="search"
+            placeholder="Dépôt ou n° de PR"
+            [value]="q()"
+            (input)="onSearch($event)"
+            (keydown.escape)="clearSearch()"
+            aria-describedby="hint"
+          />
           <kbd class="key" aria-hidden="true">/</kbd>
         </label>
         <div class="chips" role="group" aria-label="Période">
           @for (p of periods; track p.value) {
-            <button type="button" class="chip" [attr.aria-pressed]="periode() === p.value" (click)="setPeriod(p.value)">{{ p.label }}</button>
+            <button
+              type="button"
+              class="chip"
+              [attr.aria-pressed]="periode() === p.value"
+              (click)="setPeriod(p.value)"
+            >
+              {{ p.label }}
+            </button>
           }
         </div>
       </div>
       <div class="chips" role="group" aria-label="Filtrer par gravité">
-        <button type="button" class="chip" [attr.aria-pressed]="gravite() === ''" (click)="setGravite('')">Toutes gravités</button>
+        <button
+          type="button"
+          class="chip"
+          [attr.aria-pressed]="gravite() === ''"
+          (click)="setGravite('')"
+        >
+          Toutes gravités
+        </button>
         @for (g of gravites; track g) {
-          <button type="button" class="chip" [attr.aria-pressed]="gravite() === g" (click)="setGravite(g)">
-            <span [class]="'sev ' + g.toLowerCase()"><i aria-hidden="true"></i></span>{{ label(g) }}</button>
+          <button
+            type="button"
+            class="chip"
+            [attr.aria-pressed]="gravite() === g"
+            (click)="setGravite(g)"
+          >
+            <span [class]="'sev ' + g.toLowerCase()"><i aria-hidden="true"></i></span>{{ label(g) }}
+          </button>
         }
       </div>
-      <p id="hint" class="muted small">Raccourci : <kbd>/</kbd> pour rechercher, <kbd>Échap</kbd> pour effacer.</p>
+      <p id="hint" class="muted small">
+        Raccourci : <kbd>/</kbd> pour rechercher, <kbd>Échap</kbd> pour effacer.
+      </p>
 
       <section class="card" aria-live="polite">
         @if (reviews.error()) {
@@ -72,20 +117,41 @@ export function isTyping(target: EventTarget | null): boolean {
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Pull request</th><th>Gravité max.</th><th>Check</th><th class="num">Vrais</th>
-                  <th class="num">À vérifier</th><th class="num">Écartées</th><th class="num">Durée</th><th class="num">Coût</th><th>Date</th></tr>
+                <tr>
+                  <th>Pull request</th>
+                  <th>Gravité max.</th>
+                  <th>Check</th>
+                  <th class="num">Vrais</th>
+                  <th class="num">À vérifier</th>
+                  <th class="num">Écartées</th>
+                  <th class="num">Durée</th>
+                  <th class="num">Coût</th>
+                  <th>Date</th>
+                </tr>
               </thead>
               <tbody>
                 @for (r of rows(); track r.id) {
                   <tr class="link" (click)="open(r.id)">
-                    <td><a [routerLink]="['/console/revues', r.id]" (click)="$event.stopPropagation()"><strong>{{ r.depot }}</strong> #{{ r.pr }}</a>
-                      <div class="muted mono">{{ r.commit.slice(0, 10) }}</div></td>
+                    <td>
+                      <a [routerLink]="['/console/revues', r.id]" (click)="$event.stopPropagation()"
+                        ><strong>{{ r.depot }}</strong> #{{ r.pr }}</a
+                      >
+                      <div class="muted mono">{{ r.commit.slice(0, 10) }}</div>
+                    </td>
                     <td><app-gravite [value]="r.graviteMax" /></td>
-                    <td>@if (r.bloquante) { <span class="status fail">Bloquante</span> } @else { <span class="status ok">OK</span> }</td>
+                    <td>
+                      @if (r.bloquante) {
+                        <span class="status fail">Bloquante</span>
+                      } @else {
+                        <span class="status ok">OK</span>
+                      }
+                    </td>
                     <td class="num">{{ r.vraisProblemes }}</td>
                     <td class="num">{{ r.aVerifier }}</td>
                     <td class="num">{{ r.fauxPositifs }}</td>
-                    <td class="num">{{ r.dureeS === null ? '—' : (r.dureeS | number: '1.0-0') + ' s' }}</td>
+                    <td class="num">
+                      {{ r.dureeS === null ? '—' : (r.dureeS | number: '1.0-0') + ' s' }}
+                    </td>
                     <td class="num">{{ r.coutUsd | number: '1.4-4' }} $</td>
                     <td class="muted nowrap">{{ r.debut | date: 'd MMM, HH:mm' }}</td>
                   </tr>
@@ -94,37 +160,113 @@ export function isTyping(target: EventTarget | null): boolean {
             </table>
           </div>
           <nav class="pager" aria-label="Pages de résultats">
-            <span class="muted small">Revues {{ page() * pageSize + 1 }} à {{ page() * pageSize + rows().length }}</span>
+            <span class="muted small"
+              >Revues {{ page() * pageSize + 1 }} à {{ page() * pageSize + rows().length }}</span
+            >
             <div class="pager-btns">
-              <button type="button" class="btn" [disabled]="page() === 0" (click)="page.set(page() - 1)">
-                <app-icon name="arrowLeft" [size]="16" /> Précédentes</button>
-              <button type="button" class="btn" [disabled]="!hasNext()" (click)="page.set(page() + 1)">
-                Suivantes <app-icon name="arrowRight" [size]="16" /></button>
+              <button
+                type="button"
+                class="btn"
+                [disabled]="page() === 0"
+                (click)="page.set(page() - 1)"
+              >
+                <app-icon name="arrowLeft" [size]="16" /> Précédentes
+              </button>
+              <button
+                type="button"
+                class="btn"
+                [disabled]="!hasNext()"
+                (click)="page.set(page() + 1)"
+              >
+                Suivantes <app-icon name="arrowRight" [size]="16" />
+              </button>
             </div>
           </nav>
         }
       </section>
-      @if (exportError()) { <p class="error" role="alert">{{ exportError() }}</p> }
+      @if (exportError()) {
+        <p class="error" role="alert">{{ exportError() }}</p>
+      }
     </div>
   `,
   styles: `
-    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
-    .search { position: relative; display: flex; align-items: center; width: min(320px, 100%); }
-    .search app-icon { position: absolute; left: .7rem; color: var(--muted); }
-    .search .input { padding-left: 2.1rem; padding-right: 2.2rem; }
-    .key { position: absolute; right: .55rem; }
-    kbd { font: 600 .75rem var(--mono); padding: .05rem .4rem; border: 1px solid var(--border-strong); border-bottom-width: 2px;
-      border-radius: 5px; background: var(--surface-raised); color: var(--text-2); }
-    .chip .sev { gap: 0; }
-    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-    .nowrap { white-space: nowrap; }
-    .small { font-size: .8rem; margin-top: -.4rem; }
-    td a { color: var(--text); }
-    .pager { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .8rem 1.2rem;
-      border-top: 1px solid var(--border); }
-    .pager .small { margin: 0; }
-    .pager-btns { display: flex; gap: .5rem; }
-    @media (max-width: 600px) { .key, #hint { display: none; } }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .search {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: min(320px, 100%);
+    }
+    .search app-icon {
+      position: absolute;
+      left: 0.7rem;
+      color: var(--muted);
+    }
+    .search .input {
+      padding-left: 2.1rem;
+      padding-right: 2.2rem;
+    }
+    .key {
+      position: absolute;
+      right: 0.55rem;
+    }
+    kbd {
+      font: 600 0.75rem var(--mono);
+      padding: 0.05rem 0.4rem;
+      border: 1px solid var(--border-strong);
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      background: var(--surface-raised);
+      color: var(--text-2);
+    }
+    .chip .sev {
+      gap: 0;
+    }
+    .sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+    .nowrap {
+      white-space: nowrap;
+    }
+    .small {
+      font-size: 0.8rem;
+      margin-top: -0.4rem;
+    }
+    td a {
+      color: var(--text);
+    }
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding: 0.8rem 1.2rem;
+      border-top: 1px solid var(--border);
+    }
+    .pager .small {
+      margin: 0;
+    }
+    .pager-btns {
+      display: flex;
+      gap: 0.5rem;
+    }
+    @media (max-width: 600px) {
+      .key,
+      #hint {
+        display: none;
+      }
+    }
   `,
 })
 export class ReviewsPage {
@@ -160,11 +302,17 @@ export class ReviewsPage {
   /** Une ligne de plus que la page : sa présence indique qu'une page suivante existe. */
   protected readonly reviews = httpResource<ReviewSummary[]>(() => ({
     url: `${this.session.apiUrl()}/api/reviews`,
-    params: { ...this.filters(), limit: String(PAGE_SIZE + 1), offset: String(this.page() * PAGE_SIZE) },
+    params: {
+      ...this.filters(),
+      limit: String(PAGE_SIZE + 1),
+      offset: String(this.page() * PAGE_SIZE),
+    },
   }));
   protected readonly rows = computed(() => (this.reviews.value() ?? []).slice(0, PAGE_SIZE));
   protected readonly hasNext = computed(() => (this.reviews.value()?.length ?? 0) > PAGE_SIZE);
-  protected readonly status = computed(() => (this.reviews.error() as { status?: number } | undefined)?.status ?? '?');
+  protected readonly status = computed(
+    () => (this.reviews.error() as { status?: number } | undefined)?.status ?? '?',
+  );
 
   protected label(g: string): string {
     return GRAVITE_LABEL[g] ?? g;
