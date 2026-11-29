@@ -1,5 +1,7 @@
 package io.prsentinel.auth;
 
+import io.prsentinel.activity.ActivityLog;
+
 import io.prsentinel.auth.GitHubOAuthClient.OAuthException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
@@ -44,11 +46,14 @@ public class AuthController {
     private final AuthSettings settings;
     private final GitHubOAuthClient github;
     private final SessionStore sessions;
+    private final ActivityLog activity;
 
-    public AuthController(AuthSettings settings, GitHubOAuthClient github, SessionStore sessions) {
+    public AuthController(AuthSettings settings, GitHubOAuthClient github, SessionStore sessions,
+            ActivityLog activity) {
         this.settings = settings;
         this.github = github;
         this.sessions = sessions;
+        this.activity = activity;
     }
 
     @GetMapping("/auth/github/login")
@@ -78,6 +83,8 @@ public class AuthController {
             var access = github.access(token);
             long userId = sessions.saveLogin(user, access);
             log.info("connexion GitHub de {} ({} dépôt(s) visibles)", user.login(), access.repos().size());
+            activity.record(null, userId, user.login(), ActivityLog.CONNEXION,
+                    Map.of("depots", access.repos().size()));
             return toFront("/auth/callback#code=" + sessions.createLoginCode(userId), clear);
         } catch (OAuthException e) {
             log.warn("connexion GitHub refusée : {}", e.getMessage());
@@ -101,7 +108,9 @@ public class AuthController {
     @PostMapping("/auth/logout")
     public ResponseEntity<Void> logout(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth) {
         if (auth != null && auth.startsWith("Bearer ")) {
-            sessions.deleteSession(auth.substring(7));
+            String token = auth.substring(7);
+            sessions.findSession(token).ifPresent(v -> activity.record(v, null, ActivityLog.DECONNEXION, Map.of()));
+            sessions.deleteSession(token);
         }
         return ResponseEntity.noContent().build();
     }

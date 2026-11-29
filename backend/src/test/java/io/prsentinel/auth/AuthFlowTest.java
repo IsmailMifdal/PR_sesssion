@@ -128,9 +128,17 @@ class AuthFlowTest extends PostgresTestBase {
                 .andExpect(jsonPath("$.revues").value(1))
                 .andExpect(jsonPath("$.premiereRevueId").value(mine));
 
+        mvc.perform(get("/api/activity").header("Authorization", bearer))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].action").value("CONNEXION"))
+                .andExpect(jsonPath("$[0].acteur").value("octocat"))
+                .andExpect(jsonPath("$[0].detail.depots").value(1));
+
         // Déconnexion : le jeton ne vaut plus rien.
         mvc.perform(post("/auth/logout").header("Authorization", bearer)).andExpect(status().isNoContent());
         mvc.perform(get("/api/reviews").header("Authorization", bearer)).andExpect(status().isUnauthorized());
+        assertThat(jdbc.sql("SELECT action FROM activity ORDER BY id").query(String.class).list())
+                .containsExactly("CONNEXION", "DECONNEXION");
     }
 
     @Test

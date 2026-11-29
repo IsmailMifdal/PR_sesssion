@@ -1,5 +1,6 @@
 package io.prsentinel.notify;
 
+import io.prsentinel.activity.ActivityLog;
 import io.prsentinel.auth.Viewer;
 import io.prsentinel.billing.SubscriptionStore;
 import io.prsentinel.notify.NotifyConfig.NotifySettings;
@@ -42,9 +43,11 @@ public class NotificationController {
     private final SlackClient slack;
     private final Mailer mailer;
     private final WeeklyReport weekly;
+    private final ActivityLog activity;
 
     public NotificationController(NotificationStore store, SubscriptionStore accounts, NotifySettings settings,
-            SlackClient slack, Mailer mailer, WeeklyReport weekly) {
+            SlackClient slack, Mailer mailer, WeeklyReport weekly, ActivityLog activity) {
+        this.activity = activity;
         this.store = store;
         this.accounts = accounts;
         this.settings = settings;
@@ -110,6 +113,12 @@ public class NotificationController {
         }
         boolean weeklyOn = req.rapportHebdo() == null ? current.weekly() : req.rapportHebdo();
         store.save(new NotificationStore.Settings(installationId, sealed, hint, level, emails, weeklyOn), viewer.login());
+        String slackChange = req.slackWebhook() == null ? "inchange"
+                : sealed == null ? (current.slackSealed() == null ? "inchange" : "retire")
+                : current.slackSealed() == null ? "ajoute" : "remplace";
+        // Le nombre d'adresses seulement : les e-mails des destinataires n'entrent pas dans le journal.
+        activity.record(viewer, installationId, ActivityLog.NOTIFICATIONS_MODIFIEES, Map.of("slack", slackChange,
+                "niveau", level, "emails", emails.size(), "rapportHebdo", weeklyOn));
         return ResponseEntity.noContent().build();
     }
 

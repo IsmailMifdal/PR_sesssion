@@ -158,6 +158,21 @@ class BillingTest extends PostgresTestBase {
         STRIPE.subscriptions.put("sub_1", subscription("sub_1", "canceled", 3));
         sendEvent("customer.subscription.deleted", "{\"id\":\"sub_1\"}");
         assertThat(subscriptions.find(42).orElseThrow().offre()).isEqualTo(Plans.DECOUVERTE);
+
+        // Journal d'activité : paiement ouvert, portail, puis chaque changement d'abonnement (acteur Stripe).
+        mvc.perform(get("/api/activity").header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].action").value("ABONNEMENT"))
+                .andExpect(jsonPath("$[0].acteur").value("Stripe"))
+                .andExpect(jsonPath("$[0].detail.statut").value("canceled"))
+                .andExpect(jsonPath("$[0].compte").value("acme"))
+                .andExpect(jsonPath("$[1].action").value("PORTAIL_OUVERT"))
+                .andExpect(jsonPath("$[1].acteur").value("octocat"))
+                .andExpect(jsonPath("$[2].action").value("ABONNEMENT"))
+                .andExpect(jsonPath("$[2].detail.statut").value("trialing"))
+                .andExpect(jsonPath("$[2].detail.sieges").value(3))
+                .andExpect(jsonPath("$[3].action").value("PAIEMENT_DEMARRE"))
+                .andExpect(jsonPath("$[3].detail.sieges").value(3))
+                .andExpect(jsonPath("$[3].detail.essai").value(true));
     }
 
     @Test

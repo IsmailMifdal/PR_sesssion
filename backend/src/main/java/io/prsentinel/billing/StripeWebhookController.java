@@ -1,5 +1,9 @@
 package io.prsentinel.billing;
 
+import io.prsentinel.activity.ActivityLog;
+import java.util.Map;
+import java.util.LinkedHashMap;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.prsentinel.billing.StripeClient.StripeException;
@@ -33,13 +37,17 @@ public class StripeWebhookController {
     private final SubscriptionStore store;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Clock clock;
+    private final ActivityLog activity;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public StripeWebhookController(BillingSettings settings, StripeClient stripe, SubscriptionStore store) {
-        this(settings, stripe, store, Clock.systemUTC());
+    public StripeWebhookController(BillingSettings settings, StripeClient stripe, SubscriptionStore store,
+            ActivityLog activity) {
+        this(settings, stripe, store, activity, Clock.systemUTC());
     }
 
-    StripeWebhookController(BillingSettings settings, StripeClient stripe, SubscriptionStore store, Clock clock) {
+    StripeWebhookController(BillingSettings settings, StripeClient stripe, SubscriptionStore store, ActivityLog activity,
+            Clock clock) {
+        this.activity = activity;
         this.settings = settings;
         this.stripe = stripe;
         this.store = store;
@@ -79,6 +87,17 @@ public class StripeWebhookController {
                 return ResponseEntity.ok().build();
             }
             boolean applied = store.upsert(installation, sub);
+            if (applied) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("evenement", type);
+                detail.put("statut", sub.path("status").asText(""));
+                detail.put("annulationFinPeriode", sub.path("cancel_at_period_end").asBoolean(false));
+                JsonNode qty = sub.path("items").path("data").path(0).path("quantity");
+                if (qty.isNumber()) {
+                    detail.put("sieges", qty.asInt());
+                }
+                activity.record(installation, null, "Stripe", ActivityLog.ABONNEMENT, detail);
+            }
             log.info("Stripe {} : abonnement {} de l'installation {} → {}{}", type, subscriptionId, installation,
                     sub.path("status").asText(), applied ? "" : " (ignoré : un autre abonnement est actif)");
             return ResponseEntity.ok().build();

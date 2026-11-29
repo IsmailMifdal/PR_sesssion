@@ -33,6 +33,7 @@ public class DataPurge {
                   AND updated_at < now() - interval '30 days'""").update();
         jdbc.sql("DELETE FROM user_session WHERE expire_le < now()").update();
         jdbc.sql("DELETE FROM login_code WHERE expire_le < now()").update();
+        jdbc.sql("DELETE FROM activity WHERE cree_le < now() - make_interval(days => ?)").param(days).update();
         return new Purged(reviews, jobs);
     }
 
@@ -44,6 +45,7 @@ public class DataPurge {
         jdbc.sql("DELETE FROM user_installation WHERE github_installation_id = ?").param(githubInstallationId).update();
         jdbc.sql("DELETE FROM notification_settings WHERE github_installation_id = ?").param(githubInstallationId).update();
         jdbc.sql("DELETE FROM weekly_report_sent WHERE github_installation_id = ?").param(githubInstallationId).update();
+        jdbc.sql("DELETE FROM activity WHERE github_installation_id = ?").param(githubInstallationId).update();
         log.info("installation {} désinstallée : données effacées ({} installation)", githubInstallationId, n);
     }
 
@@ -62,6 +64,10 @@ public class DataPurge {
     @Transactional
     public void user(long userId) {
         jdbc.sql("DELETE FROM verdict_feedback WHERE auteur_cle = ?").param("u:" + userId).update();
+        // Journal : les actions personnelles disparaissent ; celles faites pour un compte GitHub restent
+        // (historique de ce compte) mais sans plus nommer la personne.
+        jdbc.sql("DELETE FROM activity WHERE user_id = ? AND github_installation_id IS NULL").param(userId).update();
+        jdbc.sql("UPDATE activity SET acteur = NULL, user_id = NULL WHERE user_id = ?").param(userId).update();
         jdbc.sql("DELETE FROM app_user WHERE id = ?").param(userId).update();
         log.info("compte utilisateur {} supprimé à sa demande", userId);
     }
