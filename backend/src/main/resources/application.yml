@@ -89,10 +89,12 @@ sentinel:
     front-url: ${SENTINEL_FRONT_URL:}
     session-ttl: 8h
   # Notifications : clé de chiffrement des webhooks Slack (openssl rand -base64 32) et expéditeur des e-mails.
-  # SMTP : SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD.
+  # Envoi : API HTTPS Brevo si SENTINEL_BREVO_API_KEY est renseignée (prioritaire), sinon SMTP via
+  # SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD.
   notify:
     encryption-key: ${SENTINEL_ENCRYPTION_KEY:}
     mail-from: ${SENTINEL_MAIL_FROM:}
+    brevo-api-key: ${SENTINEL_BREVO_API_KEY:}
   # Données personnelles : durée de conservation des revues (0 = illimitée), purge chaque nuit.
   privacy:
     retention-days: ${SENTINEL_RETENTION_DAYS:365}

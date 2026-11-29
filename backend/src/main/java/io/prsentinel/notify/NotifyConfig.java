@@ -39,7 +39,14 @@ public class NotifyConfig {
     }
 
     @Bean
-    Mailer mailer(ObjectProvider<JavaMailSender> sender, @Value("${sentinel.notify.mail-from:}") String from) {
+    Mailer mailer(ObjectProvider<JavaMailSender> sender, @Value("${sentinel.notify.mail-from:}") String from,
+            @Value("${sentinel.notify.brevo-api-key:}") String brevoKey,
+            @Value("${sentinel.notify.brevo-api-url:https://api.brevo.com/v3/smtp/email}") String brevoUrl) {
+        if (!brevoKey.isBlank()) {
+            // API HTTPS prioritaire : fonctionne même quand l'hébergeur bloque le SMTP sortant.
+            return new BrevoMailer(brevoUrl, brevoKey, from,
+                    HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
+        }
         JavaMailSender smtp = sender.getIfAvailable();
         return new Mailer() {
             @Override
