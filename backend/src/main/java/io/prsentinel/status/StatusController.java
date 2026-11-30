@@ -75,7 +75,7 @@ public class StatusController {
                     .query((rs, i) -> new Queue(rs.getInt(1), rs.getInt(2), rs.getObject(3, OffsetDateTime.class)))
                     .single();
             Reviews r = jdbc.sql("""
-                    SELECT (SELECT max(fin) FROM review WHERE statut IN ('TERMINEE', 'IGNOREE')),
+                    SELECT (SELECT max(fin) FROM review WHERE statut IN ('TERMINEE', 'IGNOREE', 'ECHEC')),
                            count(*) FILTER (WHERE statut IN ('TERMINEE', 'IGNOREE')),
                            count(*) FILTER (WHERE statut = 'ECHEC')
                     FROM review WHERE debut >= now() - interval '24 hours'""")
