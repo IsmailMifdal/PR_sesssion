@@ -1,5 +1,7 @@
 package io.prsentinel.privacy;
 
+import io.prsentinel.activity.ActivityLog;
+
 import io.prsentinel.auth.Viewer;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -20,8 +22,10 @@ public class AccountController {
     private final JdbcClient jdbc;
     private final DataPurge purge;
     private final RetentionJob retention;
+    private final ActivityLog activity;
 
-    public AccountController(JdbcClient jdbc, DataPurge purge, RetentionJob retention) {
+    public AccountController(JdbcClient jdbc, DataPurge purge, RetentionJob retention, ActivityLog activity) {
+        this.activity = activity;
         this.jdbc = jdbc;
         this.purge = purge;
         this.retention = retention;
@@ -48,8 +52,12 @@ public class AccountController {
         out.put("sessionsActives", jdbc.sql("""
                 SELECT count(*) FROM user_session WHERE user_id = ? AND expire_le > now()""")
                 .param(viewer.userId()).query(Integer.class).single());
+        out.put("activite", jdbc.sql("""
+                SELECT cree_le AS date, action, github_installation_id AS "installationId", detail::text AS detail
+                FROM activity WHERE user_id = ? ORDER BY cree_le""").param(viewer.userId()).query().listOfRows());
         out.put("exporteLe", OffsetDateTime.now());
         out.put("conservationRevuesJours", retention.days());
+        activity.record(viewer, null, ActivityLog.DONNEES_EXPORTEES, Map.of());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"pr-sentinel-mes-donnees.json\"")
                 .header(HttpHeaders.CACHE_CONTROL, "no-store").body(out);

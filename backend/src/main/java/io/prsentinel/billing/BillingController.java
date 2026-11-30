@@ -1,5 +1,6 @@
 package io.prsentinel.billing;
 
+import io.prsentinel.activity.ActivityLog;
 import io.prsentinel.auth.Viewer;
 import io.prsentinel.billing.StripeClient.StripeException;
 import java.util.LinkedHashMap;
@@ -29,8 +30,11 @@ public class BillingController {
     private final BillingSettings settings;
     private final SubscriptionStore store;
     private final StripeClient stripe;
+    private final ActivityLog activity;
 
-    public BillingController(BillingSettings settings, SubscriptionStore store, StripeClient stripe) {
+    public BillingController(BillingSettings settings, SubscriptionStore store, StripeClient stripe,
+            ActivityLog activity) {
+        this.activity = activity;
         this.settings = settings;
         this.store = store;
         this.stripe = stripe;
@@ -84,6 +88,8 @@ public class BillingController {
             String url = stripe.createCheckout(req.installationId(), account.get().compte(), seats,
                     existing.map(SubscriptionStore.Subscription::customerId).orElse(null), existing.isEmpty());
             log.info("Checkout ouvert par {} pour {} ({} siège(s))", viewer.login(), account.get().compte(), seats);
+            activity.record(viewer, req.installationId(), ActivityLog.PAIEMENT_DEMARRE,
+                    Map.of("sieges", seats, "essai", existing.isEmpty()));
             return ResponseEntity.ok(Map.of("url", url));
         } catch (StripeException e) {
             log.error("Checkout impossible : {}", e.getMessage());
@@ -107,7 +113,9 @@ public class BillingController {
             return ResponseEntity.notFound().build();
         }
         try {
-            return ResponseEntity.ok(Map.of("url", stripe.createPortal(sub.get().customerId())));
+            String url = stripe.createPortal(sub.get().customerId());
+            activity.record(viewer, req.installationId(), ActivityLog.PORTAIL_OUVERT, Map.of());
+            return ResponseEntity.ok(Map.of("url", url));
         } catch (StripeException e) {
             log.error("portail client impossible : {}", e.getMessage());
             return ResponseEntity.status(502).build();

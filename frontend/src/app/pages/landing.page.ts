@@ -8,6 +8,8 @@ import { Logo } from '../ui/logo';
 /** Page publique : présentation du service, résultats mesurés, appel à l'action. */
 @Component({
   selector: 'app-landing',
+  // Pages publiques rédigées en français seulement, quelle que soit la langue de la console.
+  host: { lang: 'fr' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Icon, Logo],
   template: `
@@ -208,6 +210,7 @@ import { Logo } from '../ui/logo';
         <a routerLink="/confidentialite">Confidentialité</a>
         <a routerLink="/conditions">Conditions</a>
         <a routerLink="/mentions-legales">Mentions légales</a>
+        <a routerLink="/statut">Statut du service</a>
       </nav>
     </footer>
   `,

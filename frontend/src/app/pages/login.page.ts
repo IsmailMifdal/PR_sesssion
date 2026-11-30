@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { SessionService } from '../session.service';
@@ -7,58 +8,58 @@ import { Logo } from '../ui/logo';
 @Component({
   selector: 'app-login',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo],
+  imports: [TPipe, RouterLink, Icon, Logo],
   template: `
     <div class="split">
       <aside class="side">
         <a routerLink="/" class="plain"><app-logo /></a>
         <div class="pitch">
-          <h2>Moins d'alertes.<br />Plus de vraies failles.</h2>
+          <h2>{{ "Moins d'alertes." | t }}<br />{{ 'Plus de vraies failles.' | t }}</h2>
           <ul>
-            <li><app-icon name="check" [size]="16" /> Semgrep, Gitleaks et Trivy sur chaque PR</li>
-            <li><app-icon name="check" [size]="16" /> Fausses alertes écartées par un agent</li>
-            <li><app-icon name="check" [size]="16" /> Correctifs applicables en un clic</li>
+            <li><app-icon name="check" [size]="16" /> {{ 'Semgrep, Gitleaks et Trivy sur chaque PR' | t }}</li>
+            <li><app-icon name="check" [size]="16" /> {{ 'Fausses alertes écartées par un agent' | t }}</li>
+            <li><app-icon name="check" [size]="16" /> {{ 'Correctifs applicables en un clic' | t }}</li>
           </ul>
         </div>
-        <span class="muted small">La session reste dans cet onglet et expire au bout de 8 heures.</span>
+        <span class="muted small">{{ 'La session reste dans cet onglet et expire au bout de 8 heures.' | t }}</span>
       </aside>
 
       <main id="contenu" tabindex="-1" class="form-side">
         <div class="card form">
           <div class="head">
             <span class="lock"><app-icon name="lock" [size]="20" /></span>
-            <h1>Connexion à la console</h1>
-            <p class="text-2">Vous verrez les revues des dépôts où PR Sentinel est installé et auxquels vous avez accès.</p>
+            <h1>{{ 'Connexion à la console' | t }}</h1>
+            <p class="text-2">{{ 'Vous verrez les revues des dépôts où PR Sentinel est installé et auxquels vous avez accès.' | t }}</p>
           </div>
           @if (errorMessage()) {
-            <p class="error small" role="alert">{{ errorMessage() }}</p>
+            <p class="error small" role="alert">{{ errorMessage() | t }}</p>
           }
           <button type="button" class="btn github lg" (click)="github()">
             <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
             </svg>
-            Continuer avec GitHub
+            {{ 'Continuer avec GitHub' | t }}
           </button>
 
           <details class="advanced" [open]="advancedOpen()">
-            <summary>Accès opérateur (jeton d'administration)</summary>
+            <summary>{{ "Accès opérateur (jeton d'administration)" | t }}</summary>
             <form class="adv-form" (submit)="submit($event)">
               <div class="field">
-                <label for="api">URL de l'API</label>
+                <label for="api">{{ "URL de l'API" | t }}</label>
                 <input id="api" name="api" class="input" type="url" required placeholder="https://pr-sentinel.up.railway.app"
                        [value]="apiUrl()" (input)="apiUrl.set(value($event))" />
               </div>
               <div class="field">
-                <label for="token">Jeton <code>SENTINEL_DASHBOARD_TOKEN</code></label>
+                <label for="token">{{ 'Jeton' | t }} <code>SENTINEL_DASHBOARD_TOKEN</code></label>
                 <input id="token" name="token" class="input" type="password" required autocomplete="current-password"
                        [value]="token()" (input)="token.set(value($event))" />
               </div>
-              <button type="submit" class="btn">Se connecter avec le jeton</button>
+              <button type="submit" class="btn">{{ 'Se connecter avec le jeton' | t }}</button>
             </form>
           </details>
-          <p class="small muted terms">En continuant, vous acceptez les <a routerLink="/conditions">conditions
-            d'utilisation</a> et la <a routerLink="/confidentialite">politique de confidentialité</a>.</p>
-          <a routerLink="/" class="small back">← Retour au site</a>
+          <p class="small muted terms">{{ 'En continuant, vous acceptez les' | t }} <a routerLink="/conditions">{{ "conditions d'utilisation" | t }}</a>
+            {{ 'et la' | t }} <a routerLink="/confidentialite">{{ 'politique de confidentialité' | t }}</a>.</p>
+          <a routerLink="/" class="small back">{{ '← Retour au site' | t }}</a>
         </div>
       </main>
     </div>

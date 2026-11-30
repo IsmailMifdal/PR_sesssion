@@ -1,8 +1,9 @@
+import { t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 export const GRAVITES = ['CRITIQUE', 'HAUTE', 'MOYENNE', 'BASSE'] as const;
 export const GRAVITE_LABEL: Record<string, string> = {
-  CRITIQUE: 'Critique', HAUTE: 'Haute', MOYENNE: 'Moyenne', BASSE: 'Basse',
+  CRITIQUE: t('Critique'), HAUTE: t('Haute'), MOYENNE: t('Moyenne'), BASSE: t('Basse'),
 };
 export const GRAVITE_COLOR: Record<string, string> = {
   CRITIQUE: 'var(--critical)', HAUTE: 'var(--serious)', MOYENNE: 'var(--warning)', BASSE: 'var(--neutral)',

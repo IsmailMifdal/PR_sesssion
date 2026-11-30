@@ -1,3 +1,4 @@
+import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { httpResource, HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../api.service';
@@ -21,23 +22,23 @@ const ERREURS: Record<string, string> = {
 @Component({
   selector: 'app-notifications',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [TPipe, Icon],
   template: `
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>Notifications</h1>
-          <p>Soyez prévenu d'une faille sans ouvrir la console.</p>
+          <h1>{{ 'Notifications' | t }}</h1>
+          <p>{{ "Soyez prévenu d'une faille sans ouvrir la console." | t }}</p>
         </div>
       </div>
 
       @if (data.error()) {
-        <div class="card empty error" role="alert">Chargement impossible.</div>
+        <div class="card empty error" role="alert">{{ 'Chargement impossible.' | t }}</div>
       } @else if (data.value(); as d) {
         @if (d.comptes.length === 0) {
           <div class="card empty">
-            <p><strong>Aucun compte à configurer.</strong></p>
-            <p>Installez la GitHub App sur un compte ou une organisation, puis reconnectez-vous.</p>
+            <p><strong>{{ 'Aucun compte à configurer.' | t }}</strong></p>
+            <p>{{ 'Installez la GitHub App sur un compte ou une organisation, puis reconnectez-vous.' | t }}</p>
           </div>
         }
         @for (c of d.comptes; track c.installationId) {
@@ -48,26 +49,25 @@ const ERREURS: Record<string, string> = {
             <div class="card-body grid two-cols">
               <!-- Slack -->
               <form class="channel" (submit)="saveSlack(c, $event)">
-                <h3><app-icon name="bell" [size]="16" /> Alerte Slack immédiate</h3>
+                <h3><app-icon name="bell" [size]="16" /> {{ 'Alerte Slack immédiate' | t }}</h3>
                 @if (!d.slackActif) {
                   <p class="muted small">
-                    Non disponible sur cette instance (SENTINEL_ENCRYPTION_KEY absente).
+                    {{ 'Non disponible sur cette instance (SENTINEL_ENCRYPTION_KEY absente).' | t }}
                   </p>
                 } @else {
                   <p class="small text-2">
-                    Dans Slack : Apps → « Incoming Webhooks » → choisir le canal, puis coller l'URL
-                    ici. Elle est chiffrée et n'est plus jamais affichée.
+                    {{ "Dans Slack : Apps → « Incoming Webhooks » → choisir le canal, puis coller l'URL ici. Elle est chiffrée et n'est plus jamais affichée." | t }}
                   </p>
                   @if (c.slackConfigure) {
                     <p class="small ok">
-                      <app-icon name="check" [size]="14" /> Webhook enregistré (…{{
+                      <app-icon name="check" [size]="14" /> {{ 'Webhook enregistré' | t }} (…{{
                         c.slackIndice
                       }})
                     </p>
                   }
                   <div class="field">
                     <label [for]="'slack-' + c.installationId">{{
-                      c.slackConfigure ? 'Remplacer le webhook' : 'URL du webhook'
+                      (c.slackConfigure ? 'Remplacer le webhook' : 'URL du webhook') | t
                     }}</label>
                     <input
                       class="input mono"
@@ -80,7 +80,7 @@ const ERREURS: Record<string, string> = {
                     />
                   </div>
                   <fieldset class="levels">
-                    <legend class="small text-2">Prévenir pour</legend>
+                    <legend class="small text-2">{{ 'Prévenir pour' | t }}</legend>
                     <label
                       ><input
                         type="radio"
@@ -88,7 +88,7 @@ const ERREURS: Record<string, string> = {
                         [checked]="level(c) === 'CRITIQUE'"
                         (change)="setLevel(c, 'CRITIQUE')"
                       />
-                      Les failles critiques (fusion bloquée)</label
+                      {{ 'Les failles critiques (fusion bloquée)' | t }}</label
                     >
                     <label
                       ><input
@@ -97,12 +97,12 @@ const ERREURS: Record<string, string> = {
                         [checked]="level(c) === 'VRAI_PROBLEME'"
                         (change)="setLevel(c, 'VRAI_PROBLEME')"
                       />
-                      Tout vrai problème</label
+                      {{ 'Tout vrai problème' | t }}</label
                     >
                   </fieldset>
                   <div class="actions">
                     <button type="submit" class="btn primary" [disabled]="busy()">
-                      Enregistrer
+                      {{ 'Enregistrer' | t }}
                     </button>
                     @if (c.slackConfigure) {
                       <button
@@ -111,7 +111,7 @@ const ERREURS: Record<string, string> = {
                         [disabled]="busy()"
                         (click)="test(c, 'slack')"
                       >
-                        Envoyer un test
+                        {{ 'Envoyer un test' | t }}
                       </button>
                       <button
                         type="button"
@@ -119,7 +119,7 @@ const ERREURS: Record<string, string> = {
                         [disabled]="busy()"
                         (click)="removeSlack(c)"
                       >
-                        Retirer
+                        {{ 'Retirer' | t }}
                       </button>
                     }
                   </div>
@@ -128,26 +128,25 @@ const ERREURS: Record<string, string> = {
 
               <!-- E-mail -->
               <form class="channel" (submit)="saveEmails(c, $event)">
-                <h3><app-icon name="comment" [size]="16" /> Rapport hebdomadaire</h3>
+                <h3><app-icon name="comment" [size]="16" /> {{ 'Rapport hebdomadaire' | t }}</h3>
                 @if (!d.emailActif) {
                   <p class="muted small">
-                    Non disponible sur cette instance (envoi d'e-mails non configuré).
+                    {{ "Non disponible sur cette instance (envoi d'e-mails non configuré)." | t }}
                   </p>
                 } @else {
                   <p class="small text-2">
-                    Chaque lundi : revues de la semaine, failles par gravité, fausses alertes
-                    écartées, dépôts les plus exposés. Texte brut, sans pixel de suivi.
+                    {{ 'Chaque lundi : revues de la semaine, failles par gravité, fausses alertes écartées, dépôts les plus exposés. Texte brut, sans pixel de suivi.' | t }}
                   </p>
                   <div class="field">
                     <label [for]="'emails-' + c.installationId"
-                      >Destinataires (séparés par des virgules, 10 au plus)</label
+                      >{{ 'Destinataires (séparés par des virgules, 10 au plus)' | t }}</label
                     >
                     <textarea
                       class="input"
                       rows="2"
                       [id]="'emails-' + c.installationId"
                       autocomplete="off"
-                      placeholder="equipe@exemple.fr, cto@exemple.fr"
+                      [placeholder]="'equipe@exemple.fr, cto@exemple.fr' | t"
                       [value]="emailDraft()[c.installationId] ?? c.emails.join(', ')"
                       (input)="setEmails(c, $event)"
                     ></textarea>
@@ -158,11 +157,11 @@ const ERREURS: Record<string, string> = {
                       [checked]="weekly(c)"
                       (change)="toggleWeekly(c, $event)"
                     />
-                    Envoyer le rapport chaque lundi</label
+                    {{ 'Envoyer le rapport chaque lundi' | t }}</label
                   >
                   <div class="actions">
                     <button type="submit" class="btn primary" [disabled]="busy()">
-                      Enregistrer
+                      {{ 'Enregistrer' | t }}
                     </button>
                     @if (c.emails.length > 0) {
                       <button
@@ -171,7 +170,7 @@ const ERREURS: Record<string, string> = {
                         [disabled]="busy()"
                         (click)="test(c, 'email')"
                       >
-                        Recevoir le rapport maintenant
+                        {{ 'Recevoir le rapport maintenant' | t }}
                       </button>
                     }
                   </div>
@@ -366,6 +365,6 @@ export class NotificationsPage {
 
   private done(c: NotificationAccount, text: string, bad: boolean): void {
     this.busy.set(false);
-    this.message.update((m) => ({ ...m, [c.installationId]: { text, bad } }));
+    this.message.update((m) => ({ ...m, [c.installationId]: { text: t(text), bad } }));
   }
 }

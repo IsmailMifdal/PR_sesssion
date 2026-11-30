@@ -8,6 +8,8 @@ import { LEGAL, SOUS_TRAITANTS } from './legal';
 /** Pages légales publiques : confidentialité (RGPD), conditions d'utilisation, mentions légales. */
 @Component({
   selector: 'app-legal',
+  // Pages publiques rédigées en français seulement, quelle que soit la langue de la console.
+  host: { lang: 'fr' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Logo],
   template: `
@@ -87,6 +89,20 @@ import { LEGAL, SOUS_TRAITANTS } from './legal';
               <tr><td>Notifications : adresses e-mail des destinataires du rapport hebdomadaire ; URL du webhook Slack
                 (chiffrée en AES-256-GCM)</td><td>Envoyer les alertes et le rapport demandés par le compte</td>
                 <td>Jusqu'à leur retrait dans la console, ou la désinstallation de l'app</td></tr>
+              <tr>
+                <td>
+                  Journal d'activité : connexions, changements de réglages, paiements et abonnement
+                  (login GitHub, date, compte GitHub concerné ; jamais d'adresse e-mail ni de secret)
+                </td>
+                <td>
+                  Traçabilité et sécurité des comptes (intérêt légitime). Visible par la personne et
+                  par les membres des comptes GitHub qu'elle partage
+                </td>
+                <td>
+                  {{ L.conservationRevuesJours }} jours. À la suppression du compte : actions
+                  personnelles effacées, nom retiré des autres ; effacé si l'app est désinstallée
+                </td>
+              </tr>
               <tr>
                 <td>
                   Abonnement : identifiants client et abonnement Stripe, statut, nombre de sièges

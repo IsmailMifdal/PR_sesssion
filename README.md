@@ -217,7 +217,16 @@ Référence sans agent (`eval/report-scanners-seuls.json`, règles Java locales 
    (`ignorer: ["eval/**", "vendor/**"]`, motifs glob). Il est lu sur la branche **cible** de la PR, jamais sur
    la PR elle-même (une PR ne peut pas masquer son propre code) ; un fichier invalide n'exclut rien ; les
    secrets ne sont jamais exclus ; la revue indique combien d'alertes ont été écartées ainsi.
-9. **Banc réel** : `eval/push-bench.sh <clone du dépôt de banc>` ouvre les 20 cas en vraies PR sur un
+   La page « Réglages du dépôt » de la console génère ce fichier et montre, sur les alertes passées du
+   dépôt, ce qu'il aurait exclu (même analyseur qu'en revue).
+9. **Journal d'activité** (console) : connexions, réglages de notification, paiements et changements
+   d'abonnement Stripe, export des données. Visible par la personne et les membres des comptes GitHub
+   partagés ; même durée de conservation que les revues.
+10. **Statut public** : `GET /status` (sans authentification, sans nom de dépôt, mis en cache 15 s) et page
+   `/statut` du front : API, base, retard de la file, dernière revue traitée.
+11. **Console en anglais** : sélecteur FR/EN dans la barre latérale (préférence gardée dans le navigateur).
+   Les pages publiques (accueil, documents légaux) restent en français.
+12. **Banc réel** : `eval/push-bench.sh <clone du dépôt de banc>` ouvre les 20 cas en vraies PR sur un
    dépôt où l'app est installée.
 
 ## Développement

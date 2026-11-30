@@ -9,36 +9,40 @@ import { Me } from '../models';
 import { ThemeService } from '../ui/theme.service';
 import { Icon } from '../ui/icon';
 import { Logo } from '../ui/logo';
+import { TPipe } from '../i18n/i18n';
+import { LangSwitch } from '../i18n/lang-switch';
 
 /** Coquille de la console : barre latérale (bureau) ou tiroir (mobile). */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Logo],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Logo, TPipe, LangSwitch],
   template: `
     <div class="shell" [class.open]="menuOpen()">
       <header class="mobilebar">
         <a routerLink="/console"><app-logo /></a>
         <button type="button" class="iconbtn" (click)="menuOpen.set(!menuOpen())"
                 [attr.aria-expanded]="menuOpen()" aria-controls="sidebar"
-                [attr.aria-label]="menuOpen() ? 'Fermer le menu' : 'Ouvrir le menu'">
+                [attr.aria-label]="(menuOpen() ? 'Fermer le menu' : 'Ouvrir le menu') | t">
           <app-icon [name]="menuOpen() ? 'close' : 'menu'" [size]="20" />
         </button>
       </header>
 
       <aside id="sidebar" class="sidebar">
         <a routerLink="/" class="brand"><app-logo /></a>
-        <nav aria-label="Navigation de la console">
-          <span class="section">Console</span>
-          <a routerLink="/console/demarrage" routerLinkActive="active"><app-icon name="spark" /> Démarrage</a>
+        <nav [attr.aria-label]="'Navigation de la console' | t">
+          <span class="section">{{ 'Console' | t }}</span>
+          <a routerLink="/console/demarrage" routerLinkActive="active"><app-icon name="spark" /> {{ 'Démarrage' | t }}</a>
           <a routerLink="/console" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
-            <app-icon name="grid" /> Vue d'ensemble</a>
-          <a routerLink="/console/revues" routerLinkActive="active"><app-icon name="list" /> Revues</a>
-          <a routerLink="/console/evaluation" routerLinkActive="active"><app-icon name="target" /> Évaluation</a>
-          <span class="section second">Compte</span>
-          <a routerLink="/console/notifications" routerLinkActive="active"><app-icon name="bell" /> Notifications</a>
-          <a routerLink="/console/facturation" routerLinkActive="active"><app-icon name="card" /> Facturation</a>
-          <a routerLink="/console/compte" routerLinkActive="active"><app-icon name="lock" /> Mon compte</a>
+            <app-icon name="grid" /> {{ "Vue d'ensemble" | t }}</a>
+          <a routerLink="/console/revues" routerLinkActive="active"><app-icon name="list" /> {{ 'Revues' | t }}</a>
+          <a routerLink="/console/evaluation" routerLinkActive="active"><app-icon name="target" /> {{ 'Évaluation' | t }}</a>
+          <a routerLink="/console/reglages" routerLinkActive="active"><app-icon name="layers" /> {{ 'Réglages du dépôt' | t }}</a>
+          <span class="section second">{{ 'Compte' | t }}</span>
+          <a routerLink="/console/notifications" routerLinkActive="active"><app-icon name="bell" /> {{ 'Notifications' | t }}</a>
+          <a routerLink="/console/facturation" routerLinkActive="active"><app-icon name="card" /> {{ 'Facturation' | t }}</a>
+          <a routerLink="/console/activite" routerLinkActive="active"><app-icon name="clock" /> {{ "Journal d'activité" | t }}</a>
+          <a routerLink="/console/compte" routerLinkActive="active"><app-icon name="lock" /> {{ 'Mon compte' | t }}</a>
         </nav>
         <div class="foot">
           @if (me.value(); as m) {
@@ -50,19 +54,20 @@ import { Logo } from '../ui/logo';
               }
               <div class="who">
                 <strong>{{ m.nom || m.login }}</strong>
-                <span class="muted">{{ m.admin ? 'Opérateur · tous les dépôts' : m.depots.length + ' dépôt(s) visibles' }}</span>
+                <span class="muted">{{ m.admin ? ('Opérateur · tous les dépôts' | t) : ('{n} dépôt(s) visibles' | t: { n: m.depots.length }) }}</span>
               </div>
             </div>
           }
-          <div class="conn" title="API connectée">
+          <a class="conn" routerLink="/statut" [title]="'API connectée · statut du service' | t">
             <span class="dot" aria-hidden="true"></span>
             <span class="host">{{ host() }}</span>
-          </div>
+          </a>
           <button type="button" class="navbtn" (click)="theme.toggle()">
             <app-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" />
-            {{ theme.theme() === 'dark' ? 'Thème clair' : 'Thème sombre' }}
+            {{ (theme.theme() === 'dark' ? 'Thème clair' : 'Thème sombre') | t }}
           </button>
-          <button type="button" class="navbtn" (click)="logout()"><app-icon name="logout" /> Déconnexion</button>
+          <div class="lang"><span>{{ 'Langue' | t }}</span><app-lang-switch /></div>
+          <button type="button" class="navbtn" (click)="logout()"><app-icon name="logout" /> {{ 'Déconnexion' | t }}</button>
         </div>
       </aside>
 
@@ -99,6 +104,9 @@ import { Logo } from '../ui/logo';
       border-bottom: 1px solid var(--border); font-size: .78rem; color: var(--muted); min-width: 0; }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none;
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 20%, transparent); }
+    .conn:hover { color: var(--text); text-decoration: none; }
+    .lang { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .3rem .65rem;
+      font: 500 .9rem var(--font); color: var(--text-2); }
     .host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
     .content { min-width: 0; padding: 2rem clamp(1rem, 3vw, 2.5rem) 3rem; max-width: 1240px; width: 100%; }
     .iconbtn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border);

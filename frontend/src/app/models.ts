@@ -153,3 +153,43 @@ export interface TrendDay {
   ecartees: number;
   coutUsd: number;
 }
+
+/** GET /status (public). */
+export interface ServiceStatus {
+  etat: 'OPERATIONNEL' | 'DEGRADE' | 'PANNE';
+  verifieLe: string;
+  api: { etat: string; detail: string };
+  base: { etat: string; detail: string };
+  file: { etat: string; detail: string };
+  enAttente: number;
+  enCours: number;
+  retardS: number | null;
+  derniereRevue: string | null;
+  revues24h: number;
+  echecs24h: number;
+}
+
+export interface ActivityEntry {
+  id: number;
+  date: string;
+  installationId: number | null;
+  compte: string | null;
+  acteur: string | null;
+  action: string;
+  detail: Record<string, string | number | boolean>;
+}
+
+export interface RepoConfigRepo {
+  depot: string;
+  alertes: number;
+}
+
+export interface RepoConfigPreview {
+  valide: boolean;
+  erreur: string | null;
+  motifs: string[];
+  alertes: number;
+  exclues: number;
+  secretsConserves: number;
+  fichiers: { fichier: string; alertes: number }[];
+}
