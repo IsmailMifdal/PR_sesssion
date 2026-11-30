@@ -92,4 +92,14 @@ class StatusControllerTest extends PostgresTestBase {
         assertThat(s.etat()).isEqualTo("DEGRADE");
         assertThat(s.echecs24h()).isEqualTo(1);
     }
+
+    @Test
+    void aFailedReviewStillCountsAsLastProcessed() {
+        long ko = store.startReview(9, "acme/app", 5, "e".repeat(40));
+        store.finish(ko, "ECHEC", 0, 0, BigDecimal.ZERO, false, "boom");
+        var s = controller.compute(Instant.now());
+        assertThat(s.derniereRevue()).isNotNull();
+        assertThat(s.revues24h()).isZero();
+        assertThat(s.echecs24h()).isEqualTo(1);
+    }
 }

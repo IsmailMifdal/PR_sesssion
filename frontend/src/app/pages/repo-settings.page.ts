@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient, httpResource } from '@angular/common/http';
 import { DecimalPipe } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { SessionService } from '../session.service';
 import { RepoConfigPreview, RepoConfigRepo } from '../models';
 import { LANG, TPipe, t } from '../i18n/i18n';
@@ -235,18 +236,34 @@ export class RepoSettingsPage {
       if (!depot) return;
       timer = setTimeout(() => this.runPreview(depot, yaml), 400);
     });
-    inject(DestroyRef).onDestroy(() => clearTimeout(timer));
-  }
-
-  private runPreview(depot: string, yaml: string): void {
-    this.http.post<RepoConfigPreview>(`${this.session.apiUrl()}/api/repo-config/preview`, { depot, yaml }).subscribe({
-      next: (p) => {
-        this.preview.set(p);
-        this.previewError.set('');
-      },
-      error: () => this.previewError.set(t('Aperçu indisponible pour le moment.')),
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(timer);
+      this.pending?.unsubscribe();
     });
   }
+
+  /**
+   * Une seule requête d'aperçu à la fois : la précédente est annulée, et une réponse qui ne correspond plus
+   * au dépôt et au YAML affichés est ignorée (sinon une réponse tardive afficherait des chiffres périmés).
+   */
+  protected runPreview(depot: string, yaml: string): void {
+    this.pending?.unsubscribe();
+    this.pending = this.http
+      .post<RepoConfigPreview>(`${this.session.apiUrl()}/api/repo-config/preview`, { depot, yaml })
+      .subscribe({
+        next: (p) => {
+          if (depot !== this.depot() || yaml !== this.yaml()) return;
+          this.preview.set(p);
+          this.previewError.set('');
+        },
+        error: () => {
+          if (depot !== this.depot() || yaml !== this.yaml()) return;
+          this.previewError.set(t('Aperçu indisponible pour le moment.'));
+        },
+      });
+  }
+
+  private pending: Subscription | undefined;
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
