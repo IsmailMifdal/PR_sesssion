@@ -16,7 +16,13 @@ type Internals = {
 };
 
 const result = (exclues: number): RepoConfigPreview => ({
-  valide: true, erreur: null, motifs: [], alertes: 10, exclues, secretsConserves: 0, fichiers: [],
+  valide: true,
+  erreur: null,
+  motifs: [],
+  alertes: 10,
+  exclues,
+  secretsConserves: 0,
+  fichiers: [],
 });
 const PREVIEW = 'https://api.example/api/repo-config/preview';
 
