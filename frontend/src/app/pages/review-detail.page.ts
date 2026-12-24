@@ -1,5 +1,6 @@
+import { CheckBadge } from '../ui/check-badge';
 import { TPipe, t } from '../i18n/i18n';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
@@ -24,7 +25,7 @@ const DECISION: Record<string, { label: string; cls: string }> = {
   selector: 'app-review-detail',
   host: { '(document:keydown)': 'onKey($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TPipe, RouterLink, DecimalPipe, PercentPipe, DatePipe, GraviteBadge, Icon, DismissForm],
+  imports: [TPipe, RouterLink, DecimalPipe, PercentPipe, DatePipe, GraviteBadge, CheckBadge, Icon, DismissForm],
   template: `
     <div class="page">
       @if (!standalone()) {
@@ -45,8 +46,7 @@ const DECISION: Record<string, { label: string; cls: string }> = {
           </div>
           <div class="head-actions">
             @if (d.checkEnAttente) { <span class="status wait">{{ 'Check en cours de mise à jour…' | t }}</span> }
-            @else if (d.revue.bloquante) { <span class="status fail">{{ 'Check en échec' | t }}</span> }
-            @else { <span class="status ok">{{ 'Check réussi' | t }}</span> }
+            @else { <app-check [review]="d.revue" /> }
             @if (!demo()) {
               @if (d.peutAgir && !d.plusRecente) {
                 <button type="button" class="btn" [disabled]="d.enCours || rerunning()" (click)="rerun(d.revue.id)">
@@ -63,11 +63,10 @@ const DECISION: Record<string, { label: string; cls: string }> = {
           <div class="info" role="status"><app-icon name="clock" [size]="16" /> {{ 'Cette pull request a été analysée depuis.' | t }}
             <a [routerLink]="['/console/revues', next]">{{ 'Voir la dernière revue' | t }}</a></div>
         }
-        @if (d.revue.bloquante && !d.checkEnAttente) {
+        @if (reason(d); as why) {
           <div class="banner" role="status"><app-icon name="alert" />
-            <div><strong>{{ (d.conclusion ?? 'Check en échec') | t }}</strong>
-              <p>{{ (d.peutAgir ? 'La fusion est bloquée. Corrigez le code, ou écartez l’alerte si l’agent se trompe.'
-                    : 'La fusion est bloquée tant que le code n’est pas corrigé, ou qu’une personne ayant le droit d’écriture n’a pas écarté l’alerte.') | t }}</p></div></div>
+            <div><strong>{{ headline(d) | t }}</strong>
+              <p>{{ why | t }}</p></div></div>
         }
 
         <div class="card strip">
@@ -90,7 +89,7 @@ const DECISION: Record<string, { label: string; cls: string }> = {
         <p class="muted keys">{{ 'Raccourcis :' | t }} <kbd>j</kbd> {{ 'alerte suivante,' | t }} <kbd>k</kbd> {{ 'alerte précédente.' | t }}</p>
         <div class="findings">
           @for (a of visible(); track a.id) {
-            <article class="card finding" [class]="'card finding ' + sevClass(a) + (exceptionOf(a) ? ' dismissed' : '')" tabindex="-1" [attr.data-i]="$index"
+            <article [attr.data-id]="a.id" [class]="'card finding ' + sevClass(a) + (exceptionOf(a) ? ' dismissed' : '')" tabindex="-1" [attr.data-i]="$index"
                      [attr.aria-label]="'Alerte {i} sur {n}' | t: { i: $index + 1, n: visible().length }">
               <header>
                 <div class="f-title">
@@ -163,12 +162,12 @@ const DECISION: Record<string, { label: string; cls: string }> = {
               }
               @if (canDismiss(a, d.peutAgir)) {
                 @if (dismissing() === a.id) {
-                  <app-dismiss-form [findingId]="a.id" [demo]="demo()" (done)="dismissed(a, $event)" (cancelled)="dismissing.set(null)" />
+                  <app-dismiss-form [findingId]="a.id" [demo]="demo()" (done)="dismissed(a, $event)" (cancelled)="cancelDismiss(a)" />
                 } @else if (a.ecartable) {
-                  <button type="button" class="btn small-btn" (click)="dismissing.set(a.id)">
+                  <button type="button" class="btn small-btn open-dismiss" (click)="dismissing.set(a.id)">
                     <app-icon name="filter" [size]="14" /> {{ 'Écarter cette alerte' | t }}</button>
                 } @else {
-                  <p class="muted small">{{ 'Pour écarter cette alerte, relancez d’abord l’analyse : cette revue date d’une version antérieure.' | t }}</p>
+                  <p class="muted small">{{ 'Cette alerte ne peut pas être écartée : le code signalé n’a pas pu être relu, ou cette revue date d’une version antérieure. Relancez l’analyse pour réessayer.' | t }}</p>
                 }
               }
             </article>
@@ -255,6 +254,8 @@ const DECISION: Record<string, { label: string; cls: string }> = {
 })
 export class ReviewDetailPage {
   private readonly session = inject(SessionService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   readonly id = input.required<string>();
   /** Affichée hors de la console (exemple public) : pas de lien vers la liste des revues. */
   readonly standalone = input(false);
@@ -332,8 +333,48 @@ export class ReviewDetailPage {
     return !!allowed && !this.exceptionOf(a) && a.verdict?.decision !== 'FAUX_POSITIF';
   }
 
+  /** Titre du bandeau : le verdict de cette PR, sauf s'il contredirait le check (bloqué ou neutralisé par une autre PR). */
+  protected headline(d: ReviewDetail): string {
+    const { statut, check, bloquante, vraisProblemes, aVerifier } = d.revue;
+    if (statut === 'TERMINEE' && !bloquante) {
+      if (check === 'failure') return 'Check en échec';
+      if (vraisProblemes + aVerifier === 0) return 'Check non bloquant';
+    }
+    return d.conclusion ?? 'Check en échec';
+  }
+
+  /** Ce qu'il faut savoir quand le check n'est pas vert, et quoi faire ; null s'il n'y a rien à expliquer. */
+  protected reason(d: ReviewDetail): string | null {
+    if (d.checkEnAttente || d.enCours) return null;
+    const { statut, check, bloquante } = d.revue;
+    if (statut === 'ECHEC' && check === 'neutral') return 'Le code n’a pas été vérifié. Relancez l’analyse.';
+    if (statut === 'ECHEC') return 'Le code n’a pas été vérifié, et la fusion n’est pas autorisée par défaut. Relancez l’analyse.';
+    if (bloquante) {
+      return d.peutAgir ? 'La fusion est bloquée. Corrigez le code, ou écartez l’alerte si l’agent se trompe.'
+        : 'La fusion est bloquée tant que le code n’est pas corrigé, ou qu’une personne ayant le droit d’écriture n’a pas écarté l’alerte.';
+    }
+    if (check === 'failure') return 'Une autre pull request, ou une revue précédente du même commit, bloque la fusion : un check GitHub est commun à tout le commit.';
+    if (statut === 'IGNOREE') return 'Cette pull request n’a pas été analysée. L’absence d’alerte n’est pas un feu vert.';
+    if (check === 'neutral') return 'Ce résultat ne bloque pas la fusion : le dépôt, ou une autre pull request du même commit, est en mode observation ou n’a pas été analysé.';
+    return null;
+  }
+
+  /** Le formulaire disparaît avec le focus : on le rend à l'élément voulu de l'alerte, pour le clavier et le lecteur d'écran. */
+  private focusIn(a: FindingView, selector: string): void {
+    afterNextRender(() => {
+      const card = this.host.nativeElement.querySelector<HTMLElement>(`[data-id="${a.id}"]`);
+      (card?.querySelector<HTMLElement>(selector) ?? card)?.focus();
+    }, { injector: this.injector });
+  }
+
+  protected cancelDismiss(a: FindingView): void {
+    this.dismissing.set(null);
+    this.focusIn(a, '.open-dismiss');
+  }
+
   protected dismissed(a: FindingView, d: Dismissal): void {
     this.dismissing.set(null);
+    this.focusIn(a, '.open-dismiss');
     if (this.demo()) {
       const date = new Date();
       this.demoExceptions.update((m) => ({ ...m, [a.id]: { id: a.id, ...d, auteur: t('vous'), date: date.toISOString(),
@@ -381,7 +422,7 @@ export class ReviewDetailPage {
   }
 
   protected statut(s: string): string {
-    return t(({ TERMINEE: 'Terminée', EN_COURS: 'En cours', ECHEC: 'En échec' } as Record<string, string>)[s] ?? s.toLowerCase());
+    return t(({ TERMINEE: 'Terminée', EN_COURS: 'En cours', ECHEC: 'En échec', IGNOREE: 'Non analysée' } as Record<string, string>)[s] ?? s.toLowerCase());
   }
 
   protected avis(a: FindingView): boolean | null {

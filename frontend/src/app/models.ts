@@ -11,7 +11,10 @@ export interface ReviewSummary {
   dureeS: number | null;
   coutUsd: number;
   tokens: number;
+  /** Verdict de cette PR seule. */
   bloquante: boolean;
+  /** Conclusion acceptée par GitHub, commune à toutes les PR du commit ; null : pas encore publiée. */
+  check?: 'success' | 'failure' | 'neutral' | 'cancelled' | null;
   alertes: number;
   vraisProblemes: number;
   aVerifier: number;

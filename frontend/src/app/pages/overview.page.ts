@@ -1,3 +1,4 @@
+import { CheckBadge } from '../ui/check-badge';
 import { TPipe, t } from '../i18n/i18n';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { httpResource } from '@angular/common/http';
@@ -11,7 +12,7 @@ import { Icon } from '../ui/icon';
 @Component({
   selector: 'app-overview',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TPipe, DecimalPipe, DatePipe, RouterLink, GraviteBadge, Icon],
+  imports: [TPipe, DecimalPipe, DatePipe, RouterLink, GraviteBadge, CheckBadge, Icon],
   template: `
     <div class="page">
       <div class="page-head">
@@ -228,11 +229,7 @@ import { Icon } from '../ui/icon';
                       <span class="counts muted small"
                         >{{ '{v} vrai(s) · {f} écartée(s)' | t: { v: r.vraisProblemes, f: r.fauxPositifs } }}</span
                       >
-                      @if (r.bloquante) {
-                        <span class="status fail">{{ 'Bloquante' | t }}</span>
-                      } @else {
-                        <span class="status ok">{{ 'OK' | t }}</span>
-                      }
+                      <app-check [review]="r" [short]="true" />
                       <span class="muted small when">{{ r.debut | date: 'd MMM, HH:mm' }}</span>
                     </a>
                   </li>
