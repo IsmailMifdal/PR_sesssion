@@ -8,6 +8,7 @@ import io.prsentinel.config.SentinelProperties;
 import io.prsentinel.diff.FindingFilter;
 import io.prsentinel.diff.PullRequestDiff;
 import io.prsentinel.github.GitHubAppClient;
+import io.prsentinel.github.GitHubException;
 import io.prsentinel.scan.Finding;
 import io.prsentinel.scan.GitCheckout;
 import io.prsentinel.scan.ScanResult;
@@ -23,8 +24,13 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,11 +62,23 @@ public class ReviewPipeline {
     /** Ce que voit l'étape de publication ; {@code source} n'existe que pendant l'appel. */
     public record ReviewContext(ScanJob job, String token, long reviewId, Path source, PullRequestDiff diff,
             List<ScanResult> results, List<ReviewStore.StoredFinding> findings, UsageMeter meter,
-            Runnable ensureLeaseOwner, int ignoredByConfig) {}
+            Runnable ensureLeaseOwner, Notes notes) {}
 
-    public record PublishOutcome(long tokensIn, long tokensOut, BigDecimal costUsd, boolean blocking) {
-        public static final PublishOutcome NONE = new PublishOutcome(0, 0, BigDecimal.ZERO, false);
-    }
+    /** Alerte écartée par une personne, avec son motif. */
+    public record Dismissed(ReviewStore.StoredFinding finding, ReviewStore.HumanException exception) {}
+
+    /**
+     * Contexte de publication.
+     *
+     * @param preexisting dépendances vulnérables déjà présentes sur la branche cible
+     * @param previous dernière revue publiée de la PR, ou {@code null}
+     * @param checkRunId check « en cours » à conclure, ou {@code null} s'il n'a pas pu être créé
+     */
+    public record Notes(int ignoredByConfig, int preexisting, List<Dismissed> dismissed, RepoConfig.Blocking blocking,
+            ReviewStore.PreviousReview previous, Long checkRunId, String detailsUrl) {}
+
+    /** @param news au moins un problème qui n'était pas dans la revue précédente (seul cas où l'on notifie) */
+    public record PublishOutcome(long tokensIn, long tokensOut, BigDecimal costUsd, boolean blocking, boolean news) {}
 
     private final SentinelProperties props;
     private final JobQueue queue;
@@ -72,6 +90,7 @@ public class ReviewPipeline {
     private final QuotaPolicy quota;
     private final String billingUrl;
     private final ReviewNotifier notifier;
+    private final String consoleUrl;
 
     public ReviewPipeline(SentinelProperties props, JobQueue queue, ReviewStore store, GitHubAppClient github,
             GitCheckout checkout, List<Scanner> scanners, Publisher publisher) {
@@ -81,13 +100,16 @@ public class ReviewPipeline {
     /** @param billingUrl page de facturation citée quand le quota est atteint ({@code null} : pas de lien) */
     public ReviewPipeline(SentinelProperties props, JobQueue queue, ReviewStore store, GitHubAppClient github,
             GitCheckout checkout, List<Scanner> scanners, Publisher publisher, QuotaPolicy quota, String billingUrl) {
-        this(props, queue, store, github, checkout, scanners, publisher, quota, billingUrl, ReviewNotifier.NONE);
+        this(props, queue, store, github, checkout, scanners, publisher, quota, billingUrl, ReviewNotifier.NONE, null);
     }
 
-    /** @param notifier alertes Slack après publication (jamais bloquantes pour la revue) */
+    /**
+     * @param notifier alertes Slack après publication (jamais bloquantes pour la revue)
+     * @param consoleUrl adresse de la console, pour le lien « Details » du check ({@code null} : pas de lien)
+     */
     public ReviewPipeline(SentinelProperties props, JobQueue queue, ReviewStore store, GitHubAppClient github,
             GitCheckout checkout, List<Scanner> scanners, Publisher publisher, QuotaPolicy quota, String billingUrl,
-            ReviewNotifier notifier) {
+            ReviewNotifier notifier, String consoleUrl) {
         this.props = props;
         this.queue = queue;
         this.store = store;
@@ -98,6 +120,7 @@ public class ReviewPipeline {
         this.quota = quota;
         this.billingUrl = billingUrl;
         this.notifier = notifier;
+        this.consoleUrl = consoleUrl;
     }
 
     public GitHubAppClient github() {
@@ -109,7 +132,8 @@ public class ReviewPipeline {
             log.info("tâche {} dépassée par un push plus récent : ignorée", job.id());
             return;
         }
-        if (store.alreadyPublished(job.repoFullName(), job.prNumber(), job.headSha())) {
+        if (store.alreadyPublished(job.repoFullName(), job.prNumber(), job.headSha(),
+                job.forced() ? job.receivedAt() : null)) {
             log.info("tâche {} : revue déjà publiée pour ce commit, rien à refaire", job.id());
             return;
         }
@@ -118,7 +142,63 @@ public class ReviewPipeline {
             skipOverQuota(job, q);
             return;
         }
+        ensureLeaseOwner(job);
         String token = github.installationToken(job.installationId(), job.repoFullName());
+        Long check = openCheck(job, token);
+        if (!analyse(job, token, check)) {
+            // Commit dépassé, ou nouvelle analyse demandée entre-temps : on ne laisse pas un check tourner pour rien.
+            concludeQuietly(token, job, check, "cancelled", "Remplacée par une analyse plus récente",
+                    "Un push ou une demande plus récente a remplacé cette analyse.");
+        }
+    }
+
+    /** Check visible sur la PR dès le début ; son absence n'empêche jamais l'analyse. */
+    private Long openCheck(ScanJob job, String token) {
+        if (job.checkRunId() != null) {
+            return job.checkRunId(); // nouvel essai : on reprend le même
+        }
+        try {
+            long id = github.startCheckRun(token, job.repoFullName(), props.github().checkName(), job.headSha(),
+                    "Analyse de sécurité en cours", "Semgrep, Gitleaks et Trivy, puis triage des alertes.");
+            queue.attachCheckRun(job, id);
+            return id;
+        } catch (GitHubException e) {
+            log.warn("tâche {} : check « en cours » non créé ({})", job.id(), e.getMessage());
+            return null;
+        }
+    }
+
+    private void concludeQuietly(String token, ScanJob job, Long check, String conclusion, String title, String summary) {
+        if (check == null) {
+            return;
+        }
+        try {
+            github.concludeCheckRun(token, job.repoFullName(), check, props.github().checkName(), job.headSha(),
+                    conclusion, title, summary, null);
+        } catch (GitHubException e) {
+            log.warn("tâche {} : check {} non conclu ({})", job.id(), check, e.getMessage());
+        }
+    }
+
+    /**
+     * La tâche a épuisé ses essais. Sans cette étape la PR n'afficherait rien, ou un check « en cours » à jamais, et
+     * l'absence d'alerte passerait pour un feu vert : on échoue visiblement, avec de quoi relancer.
+     */
+    public void abandon(ScanJob job, String reason) {
+        try {
+            String token = github.installationToken(job.installationId(), job.repoFullName());
+            CheckDecision d = CheckDecision.failed(repoConfig(token, job).blocking(),
+                    "Analyse impossible : cette PR n'a pas été vérifiée", reason
+                            + " Relancez l'analyse avec le bouton « Re-run » de ce check, ou poussez un nouveau commit.");
+            Publication.conclude(github, token, job.repoFullName(), queue.checkRunId(job), props.github().checkName(),
+                    job.headSha(), d, null);
+        } catch (RuntimeException e) { // app désinstallée, dépôt supprimé : il n'y a plus personne à prévenir
+            log.warn("tâche {} : abandon non signalé sur la PR ({})", job.id(), e.getMessage());
+        }
+    }
+
+    /** @return {@code false} si l'analyse est devenue inutile en cours de route (rien n'a été publié) */
+    private boolean analyse(ScanJob job, String token, Long check) throws IOException, InterruptedException {
         PullRequestDiff diff = github.pullRequestDiff(token, job.repoFullName(), job.prNumber());
         String cloneUrl = props.github().gitUrl().replaceAll("/+$", "") + "/" + job.repoFullName() + ".git";
 
@@ -134,19 +214,20 @@ public class ReviewPipeline {
             RepoConfig config = repoConfig(token, job);
             List<ScanResult> changed = raw.stream()
                     .map(r -> r.withFindings(FindingFilter.keepChanged(r.findings(), diff))).toList();
-            List<ScanResult> results = changed.stream().map(r -> r.withFindings(config.keep(r.findings()))).toList();
-            int ignored = changed.stream().mapToInt(r -> r.findings().size()).sum()
-                    - results.stream().mapToInt(r -> r.findings().size()).sum();
-            if (ignored > 0) {
-                log.info("tâche {} : {} alerte(s) dans des chemins ignorés par {}", job.id(), ignored, RepoConfig.FILE);
-            }
-            List<Finding> kept = results.stream().flatMap(r -> r.findings().stream()).toList();
-            log.info("tâche {} : {} alerte(s) sur les lignes modifiées (sur {})", job.id(), kept.size(),
-                    raw.stream().mapToInt(r -> r.findings().size()).sum());
+            List<ScanResult> allowed = changed.stream().map(r -> r.withFindings(config.keep(r.findings()))).toList();
+            List<ScanResult> introduced = withoutBaseDependencies(job, token, cloneUrl, tmp, allowed);
+            int ignored = total(changed) - total(allowed);
+            int preexisting = total(allowed) - total(introduced);
 
-            if (queue.hasNewerJob(job)) {
+            Map<String, ReviewStore.HumanException> exceptions = store.activeExceptions(job.repoFullName());
+            List<Finding> kept = introduced.stream().flatMap(r -> r.findings().stream()).toList();
+            List<String> contexts = kept.stream().map(f -> contextHash(source, f)).toList();
+            log.info("tâche {} : {} alerte(s) sur les lignes modifiées (sur {}), {} ignorée(s) par {}, {} déjà sur la base",
+                    job.id(), kept.size(), total(raw), ignored, RepoConfig.FILE, preexisting);
+
+            if (queue.hasNewerJob(job) || queue.rerunRequested(job)) {
                 log.info("tâche {} dépassée pendant le scan : pas de publication", job.id());
-                return;
+                return false;
             }
             ensureLeaseOwner(job);
             UsageMeter meter = new UsageMeter(props.agent());
@@ -154,10 +235,26 @@ public class ReviewPipeline {
             PublishOutcome outcome;
             try {
                 List<ReviewStore.StoredFinding> stored = store.saveFindings(reviewId, kept,
-                        kept.stream().map(f -> excerptHash(source, f)).toList());
+                        kept.stream().map(f -> excerptHash(source, f)).toList(), contexts);
+                List<ReviewStore.StoredFinding> open = new ArrayList<>();
+                List<Dismissed> dismissed = new ArrayList<>();
+                for (int i = 0; i < stored.size(); i++) {
+                    var exception = exceptions.get(contexts.get(i));
+                    if (exception == null) {
+                        open.add(stored.get(i));
+                    } else {
+                        dismissed.add(new Dismissed(stored.get(i), exception));
+                    }
+                }
+                List<Finding> stillOpen = open.stream().map(ReviewStore.StoredFinding::finding).toList();
+                List<ScanResult> results = introduced.stream()
+                        .map(r -> r.withFindings(r.findings().stream().filter(stillOpen::contains).toList())).toList();
                 String fresh = github.installationToken(job.installationId(), job.repoFullName());
-                outcome = publisher.publish(new ReviewContext(job, fresh, reviewId, source, diff, results, stored, meter,
-                        () -> ensureLeaseOwner(job), ignored));
+                Notes notes = new Notes(ignored, preexisting, dismissed, config.blocking(),
+                        store.previousReview(job.repoFullName(), job.prNumber(), reviewId).orElse(null), check,
+                        consoleUrl == null ? null : consoleUrl + "/console/revues/" + reviewId);
+                outcome = publisher.publish(new ReviewContext(job, fresh, reviewId, source, diff, results, open, meter,
+                        () -> ensureLeaseOwner(job), notes));
             } catch (RuntimeException e) {
                 // Coût réel enregistré même en cas d'échec : le plafond quotidien reste juste.
                 store.finish(reviewId, "ECHEC", meter.tokensIn(), meter.tokensOut(), meter.cost(), false,
@@ -171,10 +268,47 @@ public class ReviewPipeline {
             } catch (RuntimeException e) {
                 log.error("revue {} publiée mais non clôturée en base", reviewId, e);
             }
-            notifier.published(reviewId); // n'échoue jamais : une alerte manquée ne refait pas la revue
+            if (outcome.news()) {
+                notifier.published(reviewId); // n'échoue jamais : une alerte manquée ne refait pas la revue
+            }
+            return true;
         } finally {
             deleteRecursively(tmp); // dossier de travail supprimé après chaque revue
         }
+    }
+
+    private static int total(List<ScanResult> results) {
+        return results.stream().mapToInt(r -> r.findings().size()).sum();
+    }
+
+    /**
+     * Retire les dépendances vulnérables que la branche cible contient déjà : modifier une ligne de {@code pom.xml} ne
+     * rend pas l'auteur responsable de toutes les CVE du projet. La branche cible n'est clonée que s'il y a de
+     * telles alertes. En cas d'échec, tout est gardé (prudence).
+     */
+    private List<ScanResult> withoutBaseDependencies(ScanJob job, String token, String cloneUrl, Path tmp,
+            List<ScanResult> results) throws InterruptedException {
+        List<Scanner> comparable = scanners.stream().filter(Scanner::comparesWithBase).filter(s -> results.stream()
+                .anyMatch(r -> r.tool().equals(s.name()) && r.findings().stream().anyMatch(f -> f.line() == null)))
+                .toList();
+        if (comparable.isEmpty() || job.baseSha() == null || !job.baseSha().matches("[0-9a-f]{40}")) {
+            return results;
+        }
+        ensureLeaseOwner(job); // étape supplémentaire : le bail repart pour toute sa durée
+        Map<String, Set<Finding>> known = new HashMap<>();
+        try {
+            Path base = checkout.checkout(cloneUrl, job.baseSha(), tmp.resolve("base"), token);
+            Path reports = Files.createDirectory(tmp.resolve("reports-base"));
+            for (Scanner s : comparable) {
+                known.put(s.name(), Set.copyOf(new HashSet<>(runScanner(s, base, reports).findings())));
+            }
+        } catch (IOException | RuntimeException e) {
+            log.warn("tâche {} : branche cible non comparée ({}) : toutes les dépendances sont gardées", job.id(),
+                    e.getMessage());
+            return results;
+        }
+        return results.stream().map(r -> r.withFindings(r.findings().stream()
+                .filter(f -> f.line() != null || !known.getOrDefault(r.tool(), Set.of()).contains(f)).toList())).toList();
     }
 
     /**
@@ -191,8 +325,8 @@ public class ReviewPipeline {
                 + " revues mensuelles de l'offre Découverte sont utilisées. L'analyse reprendra le 1er du mois"
                 + " prochain, ou dès le passage à l'offre Équipe (revues illimitées)."
                 + (billingUrl == null ? "" : "\n\n[Gérer l'offre](" + billingUrl + ")");
-        github.createCheckRun(token, job.repoFullName(), props.github().checkName(), job.headSha(), "neutral",
-                "Non analysée : quota mensuel atteint", summary);
+        github.concludeCheckRun(token, job.repoFullName(), job.checkRunId(), props.github().checkName(), job.headSha(),
+                "neutral", "Non analysée : quota mensuel atteint", summary, billingUrl);
         store.finish(reviewId, "IGNOREE", 0, 0, BigDecimal.ZERO, false, "quota mensuel atteint");
         store.markPublished(reviewId);
     }
@@ -214,6 +348,42 @@ public class ReviewPipeline {
             return RepoConfig.EMPTY;
         }
     }
+
+    /**
+     * Recalcule un check après une décision humaine (alerte écartée ou rétablie) : ni clone, ni scan, ni modèle.
+     *
+     * @return {@code false} s'il n'y avait rien à recalculer
+     */
+    public boolean refreshOneCheck() {
+        var claimed = store.claimCheckRefresh();
+        if (claimed.isEmpty()) {
+            return false;
+        }
+        var refresh = claimed.get();
+        try {
+            var facts = store.reviewFacts(refresh.reviewId()).orElse(null);
+            if (facts != null) {
+                CheckDecision d = CheckDecision.evaluate(facts.alerts(), facts.failedScanners(), facts.dismissed(),
+                        facts.blocking());
+                github.concludeCheckRun(github.installationToken(facts.installationId(), facts.repo()), facts.repo(),
+                        null, props.github().checkName(), facts.sha(), d.conclusion(), d.title(), d.summary(),
+                        consoleUrl == null ? null : consoleUrl + "/console/revues/" + refresh.reviewId());
+                store.recordConclusion(refresh.reviewId(), d.title(), d.blocking(), facts.failedScanners(),
+                        facts.blocking());
+                log.info("check de {}#{} recalculé : {}", facts.repo(), facts.pr(), d.conclusion());
+            }
+            store.finishCheckRefresh(refresh);
+        } catch (GitHubException e) {
+            log.warn("check de la revue {} non recalculé (essai {}) : {}", refresh.reviewId(), refresh.attempts(),
+                    e.getMessage());
+            if (e.isPermanent() || refresh.attempts() >= MAX_REFRESH_ATTEMPTS) {
+                store.finishCheckRefresh(refresh);
+            }
+        }
+        return true;
+    }
+
+    static final int MAX_REFRESH_ATTEMPTS = 6;
 
     private void ensureLeaseOwner(ScanJob job) {
         if (!queue.extendLease(job, props.queue().lease())) {
@@ -242,6 +412,31 @@ public class ReviewPipeline {
                     .map(lines -> "|" + lines.get(f.line() - 1).strip())
                     .orElse("|" + f.line());
         }
+        return sha256(material);
+    }
+
+    /** Lignes prises en compte de part et d'autre de l'alerte pour {@link #contextHash}. */
+    static final int CONTEXT_LINES = 3;
+
+    /**
+     * Empreinte du code signalé avec ses lignes voisines : c'est elle que vise une alerte écartée. Copier la même
+     * ligne ailleurs, ou modifier le code autour, donne une autre empreinte et l'alerte revient. Pour une dépendance,
+     * le message contient la version : un changement de version fait revenir l'alerte.
+     */
+    static String contextHash(Path source, Finding f) {
+        String material = "ctx|" + f.tool() + "|" + f.ruleId() + "|" + f.path();
+        if (f.line() == null) {
+            return sha256(material + "|" + f.message());
+        }
+        return sha256(material + SafeFiles.resolve(source, f.path()).flatMap(SafeFiles::readLines)
+                .filter(lines -> f.line() <= lines.size())
+                .map(lines -> lines.subList(Math.max(0, f.line() - 1 - CONTEXT_LINES),
+                                Math.min(lines.size(), f.lastLine() + CONTEXT_LINES)).stream()
+                        .map(String::strip).collect(Collectors.joining("\n", "|", "")))
+                .orElse("|" + f.line()));
+    }
+
+    private static String sha256(String material) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(material.getBytes(StandardCharsets.UTF_8)));

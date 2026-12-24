@@ -52,6 +52,10 @@ public class AccountController {
         out.put("sessionsActives", jdbc.sql("""
                 SELECT count(*) FROM user_session WHERE user_id = ? AND expire_le > now()""")
                 .param(viewer.userId()).query(Integer.class).single());
+        out.put("alertesEcartees", jdbc.sql("""
+                SELECT p.nom_complet AS depot, x.regle, x.fichier, x.motif, x.commentaire, x.cree_le AS date
+                FROM alerte_exception x JOIN repository p ON p.id = x.repository_id
+                WHERE x.auteur_cle = ? ORDER BY x.cree_le""").param("u:" + viewer.userId()).query().listOfRows());
         out.put("activite", jdbc.sql("""
                 SELECT cree_le AS date, action, github_installation_id AS "installationId", detail::text AS detail
                 FROM activity WHERE user_id = ? ORDER BY cree_le""").param(viewer.userId()).query().listOfRows());

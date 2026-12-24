@@ -50,7 +50,7 @@ public class SemgrepScanner extends CommandScanner {
             findings.add(new Finding("semgrep", text(item, "check_id", "?"),
                     text(extra, "severity", "UNKNOWN").toUpperCase(Locale.ROOT),
                     relativePath(text(item, "path", ""), source), positiveInt(item.path("start"), "line"),
-                    text(extra, "message", "")));
+                    text(extra, "message", ""), positiveInt(item.path("end"), "line")));
         }
         return findings;
     }

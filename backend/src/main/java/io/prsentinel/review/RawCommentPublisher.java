@@ -23,13 +23,14 @@ public class RawCommentPublisher implements ReviewPipeline.Publisher {
     @Override
     public ReviewPipeline.PublishOutcome publish(ReviewPipeline.ReviewContext ctx) {
         String body = RawReportRenderer.render(ctx.results(), ctx.job().headSha(), note)
-                + ReviewSummary.ignoredLine(ctx.ignoredByConfig());
+                + ReviewSummary.notes(ctx.notes());
         ctx.ensureLeaseOwner().run();
         github.upsertReportComment(ctx.token(), ctx.job().repoFullName(), ctx.job().prNumber(), body);
         CheckDecision decision = CheckDecision.raw(ctx.results(),
-                note != null ? note : "Agent IA inactif : alertes brutes, non triées.");
+                note != null ? note : "Agent IA inactif : alertes brutes, non triées.", ctx.notes().dismissed().size(),
+                ctx.notes().blocking());
         Publication.finishWithCheck(github, store, ctx, checkName, decision);
         return new ReviewPipeline.PublishOutcome(ctx.meter().tokensIn(), ctx.meter().tokensOut(), ctx.meter().cost(),
-                !decision.success());
+                decision.blocking(), true);
     }
 }

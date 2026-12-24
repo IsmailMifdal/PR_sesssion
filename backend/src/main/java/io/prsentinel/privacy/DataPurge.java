@@ -68,6 +68,9 @@ public class DataPurge {
         // (historique de ce compte) mais sans plus nommer la personne.
         jdbc.sql("DELETE FROM activity WHERE user_id = ? AND github_installation_id IS NULL").param(userId).update();
         jdbc.sql("UPDATE activity SET acteur = NULL, user_id = NULL WHERE user_id = ?").param(userId).update();
+        // Une alerte écartée engage le dépôt : la décision reste, sans nommer la personne.
+        jdbc.sql("UPDATE alerte_exception SET auteur_cle = 'supprime', auteur_login = NULL WHERE auteur_cle = ?")
+                .param("u:" + userId).update();
         jdbc.sql("DELETE FROM app_user WHERE id = ?").param(userId).update();
         log.info("compte utilisateur {} supprimé à sa demande", userId);
     }

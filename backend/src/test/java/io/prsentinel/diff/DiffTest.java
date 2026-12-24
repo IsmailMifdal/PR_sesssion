@@ -43,4 +43,16 @@ class DiffTest {
                 untouchedDependency), diff)).containsExactly(onChanged, dependency);
         assertThat(diff.patch("A.java")).contains(PATCH);
     }
+
+    /** L'outil signale la 1re ligne de l'expression, la PR en a modifié une autre : l'alerte ne doit pas disparaître. */
+    @Test
+    void multiLineFindingIsKeptWhenAnyOfItsLinesChanged() {
+        PullRequestDiff diff = new PullRequestDiff(java.util.Map.of("A.java", java.util.Set.of(12)), java.util.Map.of());
+        assertThat(FindingFilter.concernsPullRequest(new Finding("semgrep", "r", "ERROR", "A.java", 10, "m", 13), diff)).isTrue();
+        assertThat(FindingFilter.concernsPullRequest(new Finding("semgrep", "r", "ERROR", "A.java", 10, "m", 11), diff)).isFalse();
+        assertThat(diff.firstCommentable("A.java", 10, 13)).contains(12);
+        // Bloc entier (classe, ressource Kubernetes) : seule sa première ligne compte.
+        assertThat(FindingFilter.concernsPullRequest(new Finding("trivy", "r", "HIGH", "A.java", 1, "m", 80), diff)).isFalse();
+        assertThat(FindingFilter.concernsPullRequest(new Finding("trivy", "r", "HIGH", "A.java", 10, "m", 3), diff)).isFalse();
+    }
 }

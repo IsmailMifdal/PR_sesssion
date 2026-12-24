@@ -2,6 +2,7 @@ package io.prsentinel.review.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.prsentinel.auth.SessionStore;
 import io.prsentinel.auth.Viewer;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -38,41 +39,57 @@ public class DashboardController {
     private final JdbcClient jdbc;
     private final ObjectMapper mapper;
     private final Path evalReport;
+    private final SessionStore sessions;
 
-    public DashboardController(JdbcClient jdbc, ObjectMapper mapper,
+    public DashboardController(JdbcClient jdbc, ObjectMapper mapper, SessionStore sessions,
             @Value("${sentinel.dashboard.eval-report:eval/report.json}") String evalReport) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.sessions = sessions;
         this.evalReport = Path.of(evalReport);
     }
 
     public record ReviewSummary(long id, String depot, int pr, String commit, String statut, OffsetDateTime debut,
             Double dureeS, BigDecimal coutUsd, long tokens, boolean bloquante, int alertes, int vraisProblemes,
-            int aVerifier, int fauxPositifs, String graviteMax) {}
+            int aVerifier, int fauxPositifs, String graviteMax, int ecarteesHumain) {}
 
     public record VerdictView(String decision, String gravite, String explication, String correctif,
             BigDecimal confiance, String modele) {}
 
     /** @param monAvis retour de la personne connectée sur ce verdict : vrai (juste), faux (erroné), null (aucun) */
     public record FindingView(long id, String outil, String regle, String fichier, Integer ligne, String graviteOutil,
-            String message, VerdictView verdict, Boolean monAvis) {}
+            String message, VerdictView verdict, Boolean monAvis, ExceptionView exception, boolean ecartable) {}
 
-    public record ReviewDetail(ReviewSummary revue, List<FindingView> alertes) {}
+    /** Décision humaine qui écarte l'alerte (motif, justification, auteur, échéance éventuelle). */
+    public record ExceptionView(long id, String motif, String commentaire, String auteur, OffsetDateTime date,
+            OffsetDateTime expireLe) {}
+
+    /**
+     * @param conclusion titre du check publié sur GitHub ({@code null} pour les revues antérieures)
+     * @param peutAgir la personne a le droit d'écriture sur le dépôt GitHub
+     * @param enCours une analyse de cette PR est en file ou en cours
+     * @param checkEnAttente une décision vient de changer : le check va être recalculé
+     */
+    public record ReviewDetail(ReviewSummary revue, List<FindingView> alertes, String conclusion, boolean peutAgir,
+            boolean enCours, boolean checkEnAttente) {}
 
     private static final String SUMMARY_SQL = """
             SELECT r.id, p.nom_complet AS depot, r.pr_numero, r.commit_sha, r.statut, r.debut,
                    extract(epoch FROM r.fin - r.debut) AS duree, r.cout_usd, r.tokens_entree + r.tokens_sortie AS tokens,
                    r.bloquante,
                    count(f.id) AS alertes,
-                   count(v.id) FILTER (WHERE v.decision = 'VRAI_PROBLEME') AS vrais,
-                   count(v.id) FILTER (WHERE v.decision = 'A_VERIFIER') AS a_verifier,
-                   count(v.id) FILTER (WHERE v.decision = 'FAUX_POSITIF') AS faux,
+                   count(v.id) FILTER (WHERE v.decision = 'VRAI_PROBLEME' AND x.id IS NULL) AS vrais,
+                   count(v.id) FILTER (WHERE v.decision = 'A_VERIFIER' AND x.id IS NULL) AS a_verifier,
+                   count(v.id) FILTER (WHERE v.decision = 'FAUX_POSITIF' AND x.id IS NULL) AS faux,
+                   count(x.id) AS ecartees_humain,
                    (array_agg(v.gravite ORDER BY CASE v.gravite WHEN 'CRITIQUE' THEN 0 WHEN 'HAUTE' THEN 1
-                        WHEN 'MOYENNE' THEN 2 ELSE 3 END) FILTER (WHERE v.decision <> 'FAUX_POSITIF'))[1] AS gravite_max
+                        WHEN 'MOYENNE' THEN 2 ELSE 3 END) FILTER (WHERE v.decision <> 'FAUX_POSITIF' AND x.id IS NULL))[1] AS gravite_max
             FROM review r
             JOIN repository p ON p.id = r.repository_id
             LEFT JOIN finding f ON f.review_id = r.id
             LEFT JOIN verdict v ON v.finding_id = f.id
+            LEFT JOIN alerte_exception x ON x.repository_id = p.id AND x.contexte_hash = f.contexte_hash
+                 AND (x.expire_le IS NULL OR x.expire_le > now())
             """;
 
     /** Condition de visibilité sur le dépôt {@code p} (paramètres {@code :admin} et {@code :uid}). */
@@ -85,7 +102,7 @@ public class DashboardController {
                 rs.getString("commit_sha"), rs.getString("statut"), rs.getObject("debut", OffsetDateTime.class),
                 rs.wasNull() ? null : duree, rs.getBigDecimal("cout_usd"), rs.getLong("tokens"), rs.getBoolean("bloquante"),
                 rs.getInt("alertes"), rs.getInt("vrais"), rs.getInt("a_verifier"), rs.getInt("faux"),
-                rs.getString("gravite_max"));
+                rs.getString("gravite_max"), rs.getInt("ecartees_humain"));
     }
 
     /** Filtres de la liste des revues : recherche (dépôt ou numéro de PR), gravité, période (dates UTC incluses). */
@@ -113,7 +130,9 @@ public class DashboardController {
                 WHERE """ + VISIBLE + """
                   AND (:depot::text IS NULL OR p.nom_complet = :depot)
                   AND (:gravite::text IS NULL OR EXISTS (SELECT 1 FROM finding f2 JOIN verdict v2 ON v2.finding_id = f2.id
-                       WHERE f2.review_id = r.id AND v2.gravite = :gravite AND v2.decision <> 'FAUX_POSITIF'))
+                       WHERE f2.review_id = r.id AND v2.gravite = :gravite AND v2.decision <> 'FAUX_POSITIF'
+                         AND NOT EXISTS (SELECT 1 FROM alerte_exception x2 WHERE x2.repository_id = p.id
+                             AND x2.contexte_hash = f2.contexte_hash AND (x2.expire_le IS NULL OR x2.expire_le > now()))))
                   AND (:qlike::text IS NULL OR p.nom_complet ILIKE :qlike OR r.pr_numero = :qnum)
                   AND (:depuis::date IS NULL OR r.debut >= :depuis::date)
                   AND (:jusqu::date IS NULL OR r.debut < :jusqu::date + 1)
@@ -247,11 +266,15 @@ public class DashboardController {
         }
         List<FindingView> findings = jdbc.sql("""
                 SELECT f.id, f.outil, f.regle, f.fichier, f.ligne, f.gravite_outil, f.message,
-                       v.decision, v.gravite, v.explication, v.correctif, v.confiance, v.modele, fb.utile AS mon_avis
-                FROM finding f LEFT JOIN verdict v ON v.finding_id = f.id
+                       v.decision, v.gravite, v.explication, v.correctif, v.confiance, v.modele, fb.utile AS mon_avis,
+                       f.contexte_hash IS NOT NULL AS ecartable, x.id AS x_id, x.motif, x.commentaire, x.auteur_login,
+                       x.cree_le AS x_date, x.expire_le
+                FROM finding f JOIN review r ON r.id = f.review_id LEFT JOIN verdict v ON v.finding_id = f.id
+                LEFT JOIN alerte_exception x ON x.repository_id = r.repository_id AND x.contexte_hash = f.contexte_hash
+                     AND (x.expire_le IS NULL OR x.expire_le > now())
                 LEFT JOIN verdict_feedback fb ON fb.finding_id = f.id AND fb.auteur_cle = :auteur
                 WHERE f.review_id = :id
-                ORDER BY CASE v.decision WHEN 'VRAI_PROBLEME' THEN 0 WHEN 'A_VERIFIER' THEN 1 WHEN 'FAUX_POSITIF' THEN 3
+                ORDER BY CASE WHEN x.id IS NULL THEN 0 ELSE 1 END, CASE v.decision WHEN 'VRAI_PROBLEME' THEN 0 WHEN 'A_VERIFIER' THEN 1 WHEN 'FAUX_POSITIF' THEN 3
                          ELSE 2 END,
                          CASE v.gravite WHEN 'CRITIQUE' THEN 0 WHEN 'HAUTE' THEN 1 WHEN 'MOYENNE' THEN 2 ELSE 3 END, f.id""")
                 .param("id", id).param("auteur", FeedbackController.authorKey(viewer))
@@ -261,9 +284,23 @@ public class DashboardController {
                                 : new VerdictView(rs.getString("decision"), rs.getString("gravite"),
                                         rs.getString("explication"), rs.getString("correctif"),
                                         rs.getBigDecimal("confiance"), rs.getString("modele")),
-                        (Boolean) rs.getObject("mon_avis")))
+                        (Boolean) rs.getObject("mon_avis"), rs.getObject("x_id") == null ? null
+                                : new ExceptionView(rs.getLong("x_id"), rs.getString("motif"),
+                                        rs.getString("commentaire"), rs.getString("auteur_login"),
+                                        rs.getObject("x_date", OffsetDateTime.class),
+                                        rs.getObject("expire_le", OffsetDateTime.class)),
+                        rs.getBoolean("ecartable")))
                 .list();
-        return ResponseEntity.ok(new ReviewDetail(summary.get(), findings));
+        var s = summary.get();
+        return jdbc.sql("""
+                SELECT r.conclusion,
+                       EXISTS (SELECT 1 FROM scan_job j WHERE j.repo_full_name = :depot AND j.pr_number = :pr
+                               AND j.status IN ('queued', 'running')) AS en_cours,
+                       EXISTS (SELECT 1 FROM check_refresh c WHERE c.review_id = r.id) AS check_en_attente
+                FROM review r WHERE r.id = :id""").param("depot", s.depot()).param("pr", s.pr()).param("id", id)
+                .query((rs, i) -> ResponseEntity.ok(new ReviewDetail(s, findings, rs.getString("conclusion"),
+                        sessions.canWrite(viewer, s.depot()), rs.getBoolean("en_cours"),
+                        rs.getBoolean("check_en_attente")))).single();
     }
 
     @GetMapping("/metrics")

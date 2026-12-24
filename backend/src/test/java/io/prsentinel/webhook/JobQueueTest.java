@@ -152,7 +152,7 @@ class JobQueueTest extends PostgresTestBase {
         ScanJob j = queue.claim(LEASE).orElseThrow();
         expireLease(j.id());
         assertThat(queue.claim(LEASE)).isEmpty();
-        assertThat(queue.reapExpired()).isEqualTo(1);
+        assertThat(queue.reapExpired()).hasSize(1);
         assertThat(status(j.id())).isEqualTo("dead");
     }
 

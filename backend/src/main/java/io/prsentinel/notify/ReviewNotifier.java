@@ -56,7 +56,8 @@ public class ReviewNotifier {
     String message(NotificationStore.ReviewFacts f) {
         String repo = SlackClient.escape(f.repo());
         StringBuilder sb = new StringBuilder();
-        sb.append(f.blocking() ? ":no_entry: *Faille critique* sur " : ":warning: *Problème de sécurité* sur ");
+        // « Bloquante » ne veut pas dire « critique » : un scanner en panne bloque aussi, sans faille confirmée.
+        sb.append(f.critical() > 0 ? ":no_entry: *Faille critique* sur " : ":warning: *Problème de sécurité* sur ");
         sb.append(gitUrl == null ? "*" + repo + "#" + f.pr() + "*"
                 : "<" + gitUrl + "/" + repo + "/pull/" + f.pr() + "|" + repo + "#" + f.pr() + ">");
         sb.append("\n").append(counts(f));

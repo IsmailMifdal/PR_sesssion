@@ -10,11 +10,15 @@ import io.prsentinel.agent.Verdict;
 import io.prsentinel.agent.Verdict.Decision;
 import io.prsentinel.config.SentinelProperties;
 import io.prsentinel.github.GitHubAppClient;
+import io.prsentinel.github.GitHubException;
 import io.prsentinel.scan.Finding;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -78,16 +82,83 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
             items.add(new Item(sf, t));
         }
 
-        CheckDecision decision = CheckDecision.of(items, ctx.results());
-        boolean blocking = !decision.success();
-        List<GitHubAppClient.ReviewComment> comments = lineComments(items, ctx);
-        String summary = ReviewSummary.render(ctx.job().headSha(), ctx.results(), items, ctx.meter().cost(),
-                decision) + ReviewSummary.ignoredLine(ctx.ignoredByConfig());
+        CheckDecision decision = CheckDecision.of(items, ctx.results(), ctx.notes().dismissed().size(),
+                ctx.notes().blocking());
+        Progress progress = Progress.since(ctx.notes().previous(), items, ctx);
         ctx.ensureLeaseOwner().run(); // ne jamais publier si un autre worker a repris la tâche
-        github.createReview(ctx.token(), repo, ctx.job().prNumber(), ctx.job().headSha(), summary, comments);
+        if (progress.worthPublishing(decision)) {
+            publishReview(ctx, items, progress, decision);
+        } else {
+            log.info("{}#{} : rien de nouveau depuis la revue précédente, check mis à jour sans nouvelle revue", repo,
+                    ctx.job().prNumber());
+        }
+        store.markCommented(items.stream().filter(i -> progress.alreadyCommented(i)).map(i -> i.finding().id()).toList());
         Publication.finishWithCheck(github, store, ctx, props.github().checkName(), decision);
         return new ReviewPipeline.PublishOutcome(ctx.meter().tokensIn(), ctx.meter().tokensOut(), ctx.meter().cost(),
-                blocking);
+                decision.blocking(), progress.hasNewIssues());
+    }
+
+    /**
+     * Ce qui a changé depuis la dernière revue de la PR. Sans cela, chaque push répéterait les mêmes commentaires
+     * sur les mêmes lignes et une PR relue dix fois deviendrait illisible.
+     */
+    record Progress(ReviewStore.PreviousReview previous, List<Item> open, int fixed) {
+
+        static Progress since(ReviewStore.PreviousReview previous, List<Item> items, ReviewPipeline.ReviewContext ctx) {
+            List<Item> open = items.stream().filter(i -> i.triaged() && i.verdict().decision() != Decision.FAUX_POSITIF)
+                    .toList();
+            if (previous == null) {
+                return new Progress(null, open, 0);
+            }
+            // Un scanner en échec ne prouve rien : on n'annonce une correction que si tous ont répondu.
+            boolean complete = ctx.results().stream().allMatch(io.prsentinel.scan.ScanResult::isOk);
+            var present = new HashSet<String>();
+            items.forEach(i -> present.add(i.finding().hash()));
+            ctx.notes().dismissed().forEach(d -> present.add(d.finding().hash()));
+            int fixed = complete ? (int) previous.open().stream().filter(h -> !present.contains(h)).count() : 0;
+            return new Progress(previous, open, fixed);
+        }
+
+        /** Le fil de discussion existe déjà sur la PR ; GitHub le garde ancré à la ligne. */
+        boolean alreadyCommented(Item i) {
+            return previous != null && i.triaged() && i.verdict().decision() != Decision.FAUX_POSITIF
+                    && previous.commented().contains(i.finding().hash());
+        }
+
+        List<Item> carried() {
+            return open.stream().filter(this::alreadyCommented).toList();
+        }
+
+        boolean hasNewIssues() {
+            return previous == null || open.stream().anyMatch(i -> !previous.open().contains(i.finding().hash()));
+        }
+
+        boolean worthPublishing(CheckDecision decision) {
+            return hasNewIssues() || fixed > 0 || !decision.title().equals(previous.conclusion());
+        }
+    }
+
+    private void publishReview(ReviewPipeline.ReviewContext ctx, List<Item> items, Progress progress,
+            CheckDecision decision) {
+        String repo = ctx.job().repoFullName();
+        List<Item> fresh = items.stream().filter(i -> !progress.alreadyCommented(i)).toList();
+        Inline inline = lineComments(fresh, ctx);
+        String summary = ReviewSummary.render(ctx, items, inline.covered(), progress, decision);
+        try {
+            github.createReview(ctx.token(), repo, ctx.job().prNumber(), ctx.job().headSha(), summary,
+                    inline.comments());
+            store.markCommented(inline.covered().stream().map(i -> i.finding().id()).toList());
+        } catch (GitHubException e) {
+            if (!Integer.valueOf(422).equals(e.status()) || inline.comments().isEmpty()) {
+                throw e;
+            }
+            // Une seule ligne refusée (diff recalculé, fichier renommé…) fait rejeter toute la revue. Mieux vaut les
+            // mêmes constats dans le corps de la revue que rien du tout.
+            log.warn("{}#{} : commentaires de ligne refusés par GitHub, publiés dans le corps de la revue", repo,
+                    ctx.job().prNumber());
+            github.createReview(ctx.token(), repo, ctx.job().prNumber(), ctx.job().headSha(),
+                    ReviewSummary.render(ctx, items, Set.of(), progress, decision), List.of());
+        }
     }
 
     /** Bloc de lignes [début, fin] que remplace un correctif publiable en suggestion. */
@@ -101,7 +172,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
     static java.util.Optional<FixBlock> fixBlock(Item item, ReviewPipeline.ReviewContext ctx) {
         Finding f = item.finding().finding();
         Verdict v = item.verdict();
-        if (v.decision() != Decision.VRAI_PROBLEME || f.line() == null) {
+        if (v.decision() != Decision.VRAI_PROBLEME || f.line() == null || v.correctif() == null) {
             return java.util.Optional.empty();
         }
         var code = SuggestionPolicy.accept(v.correctif());
@@ -119,7 +190,8 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         } else {
             return java.util.Optional.empty(); // plusieurs lignes sans bloc précisé : on ne devine pas
         }
-        boolean nearFinding = f.line() >= start - Verdict.MAX_REPLACED_LINES && f.line() <= end + Verdict.MAX_REPLACED_LINES;
+        boolean nearFinding = f.lastLine() >= start - Verdict.MAX_REPLACED_LINES
+                && f.line() <= end + Verdict.MAX_REPLACED_LINES;
         for (int n = start; n <= end; n++) {
             if (!ctx.diff().commentable(f.path(), n)) {
                 return java.util.Optional.empty();
@@ -163,13 +235,23 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         return String.join("\n", lines);
     }
 
+    /** Commentaires à poster, et alertes dont ils parlent. */
+    record Inline(List<GitHubAppClient.ReviewComment> comments, Set<Item> covered) {}
+
     /** Commentaires de ligne : vrais problèmes et alertes à vérifier, sur les lignes modifiées. */
-    static List<GitHubAppClient.ReviewComment> lineComments(List<Item> items, ReviewPipeline.ReviewContext ctx) {
+    static Inline lineComments(List<Item> items, ReviewPipeline.ReviewContext ctx) {
         List<GitHubAppClient.ReviewComment> comments = new ArrayList<>();
+        Set<Item> covered = new LinkedHashSet<>();
+        Set<String> seen = new HashSet<>();
         for (Item item : items) {
             Finding f = item.finding().finding();
-            if (!item.triaged() || item.verdict().decision() == Decision.FAUX_POSITIF || f.line() == null
-                    || !ctx.diff().commentable(f.path(), f.line())) {
+            var anchor = ctx.diff().firstCommentable(f.path(), f.line(), f.lastLine());
+            if (!item.triaged() || item.verdict().decision() == Decision.FAUX_POSITIF || anchor.isEmpty()) {
+                continue;
+            }
+            covered.add(item);
+            // Deux règles du même outil sur la même ligne partagent un seul triage : un seul commentaire suffit.
+            if (!seen.add(f.tool() + "|" + f.path() + "|" + f.line())) {
                 continue;
             }
             var block = fixBlock(item, ctx);
@@ -177,10 +259,10 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
                 comments.add(new GitHubAppClient.ReviewComment(f.path(), block.get().start(), block.get().end(),
                         lineComment(item, block)));
             } else {
-                comments.add(new GitHubAppClient.ReviewComment(f.path(), f.line(), lineComment(item, block)));
+                comments.add(new GitHubAppClient.ReviewComment(f.path(), anchor.get(), lineComment(item, block)));
             }
         }
-        return comments;
+        return new Inline(comments, covered);
     }
 
     static String lineComment(Item item, java.util.Optional<FixBlock> block) {

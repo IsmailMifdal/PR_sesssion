@@ -38,7 +38,8 @@ public class SessionStore {
                 .query(Long.class).single();
         jdbc.sql("DELETE FROM user_repo WHERE user_id = ?").param(id).update();
         for (String depot : depots.stream().distinct().toList()) {
-            jdbc.sql("INSERT INTO user_repo (user_id, depot) VALUES (?, ?)").params(id, depot).update();
+            jdbc.sql("INSERT INTO user_repo (user_id, depot, ecriture) VALUES (?, ?, ?)")
+                    .params(id, depot, access.writable().contains(depot)).update();
         }
         jdbc.sql("DELETE FROM user_installation WHERE user_id = ?").param(id).update();
         for (var inst : access.installations()) {
@@ -47,6 +48,12 @@ public class SessionStore {
                     ON CONFLICT DO NOTHING""").params(id, inst.id(), inst.compte()).update();
         }
         return id;
+    }
+
+    /** Droit d'écriture GitHub sur le dépôt, relevé à la connexion : agir sur le check, pas seulement le lire. */
+    public boolean canWrite(Viewer viewer, String depot) {
+        return viewer.admin() || jdbc.sql("SELECT EXISTS (SELECT 1 FROM user_repo WHERE user_id = ? AND depot = ? "
+                + "AND ecriture)").params(viewer.userId(), depot).query(Boolean.class).single();
     }
 
     /** Code transmis au front par redirection, échangé une seule fois contre une session. */

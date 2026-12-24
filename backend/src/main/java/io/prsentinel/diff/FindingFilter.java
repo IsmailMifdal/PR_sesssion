@@ -15,7 +15,14 @@ public final class FindingFilter {
         if (f.line() == null) {
             return diff.touchesFile(f.path());
         }
-        return diff.touchesLine(f.path(), f.line());
+        // Une expression sur plusieurs lignes (requête SQL concaténée…) est concernée dès qu'une de ses lignes change :
+        // l'outil la signale à sa première ligne, qui n'est souvent pas celle que la PR a modifiée.
+        for (int n = f.line(); n <= f.lastLine(); n++) {
+            if (diff.touchesLine(f.path(), n)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static List<Finding> keepChanged(List<Finding> findings, PullRequestDiff diff) {

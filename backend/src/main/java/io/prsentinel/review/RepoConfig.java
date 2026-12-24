@@ -19,16 +19,20 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * ignorer:
  *   - "eval/**"        # cas volontairement vulnérables d'un banc de test
  *   - "vendor/**"
+ * bloquer: critique      # critique (par défaut), haute, ou jamais (observation : le check n'empêche pas la fusion)
  * </pre>
  *
  * Les secrets (Gitleaks) ne sont jamais ignorés : un secret commité est une fuite, quel que soit le dossier.
  */
-public record RepoConfig(List<String> ignore, List<PathMatcher> matchers) {
+public record RepoConfig(List<String> ignore, List<PathMatcher> matchers, Blocking blocking) {
+
+    /** À partir de quelle gravité un problème confirmé fait échouer le check. */
+    public enum Blocking { CRITIQUE, HAUTE, JAMAIS }
 
     public static final String FILE = ".prsentinel.yml";
     public static final int MAX_BYTES = 16 * 1024;
     static final int MAX_PATTERNS = 50;
-    public static final RepoConfig EMPTY = new RepoConfig(List.of(), List.of());
+    public static final RepoConfig EMPTY = new RepoConfig(List.of(), List.of(), Blocking.CRITIQUE);
 
     /** Configuration invalide (syntaxe, type, taille) : exception, pour que l'appelant n'ignore rien. */
     public static class InvalidConfigException extends RuntimeException {
@@ -59,9 +63,10 @@ public record RepoConfig(List<String> ignore, List<PathMatcher> matchers) {
         if (!(root instanceof Map<?, ?> map)) {
             throw new InvalidConfigException("la racine doit être un dictionnaire");
         }
+        Blocking blocking = blocking(map.get("bloquer"));
         Object raw = map.get("ignorer");
         if (raw == null) {
-            return EMPTY;
+            return new RepoConfig(List.of(), List.of(), blocking);
         }
         if (!(raw instanceof List<?> list) || list.size() > MAX_PATTERNS) {
             throw new InvalidConfigException("« ignorer » doit être une liste de " + MAX_PATTERNS + " motifs au plus");
@@ -80,7 +85,19 @@ public record RepoConfig(List<String> ignore, List<PathMatcher> matchers) {
             }
             patterns.add(p);
         }
-        return new RepoConfig(List.copyOf(patterns), List.copyOf(matchers));
+        return new RepoConfig(List.copyOf(patterns), List.copyOf(matchers), blocking);
+    }
+
+    private static Blocking blocking(Object raw) {
+        if (raw == null) {
+            return Blocking.CRITIQUE;
+        }
+        for (Blocking b : Blocking.values()) {
+            if (raw instanceof String s && b.name().equalsIgnoreCase(s.strip())) {
+                return b;
+            }
+        }
+        throw new InvalidConfigException("« bloquer » doit valoir critique, haute ou jamais");
     }
 
     /** Vrai si l'alerte est dans un chemin ignoré (jamais pour un secret). */

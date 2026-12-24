@@ -42,7 +42,7 @@ class ScannersTest {
     void parseSemgrepFixture() throws Exception {
         List<Finding> f = new SemgrepScanner("semgrep", "p/java", T, MAX).parse(fixture("semgrep.json"), tmp);
         assertThat(f).containsExactly(new Finding("semgrep", "subprocess-shell-true", "ERROR", "app.py", 3,
-                "subprocess appelé avec shell=True"));
+                "subprocess appelé avec shell=True", 3));
     }
 
     @Test

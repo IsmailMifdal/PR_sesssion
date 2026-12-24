@@ -27,6 +27,12 @@ public class TrivyScanner extends CommandScanner {
         return "trivy";
     }
 
+    /** Une dépendance vulnérable n'a pas de ligne : seule la comparaison avec la branche cible dit qui l'a apportée. */
+    @Override
+    public boolean comparesWithBase() {
+        return true;
+    }
+
     @Override
     Duration processTimeout() {
         return timeout.plusSeconds(30);
@@ -67,7 +73,8 @@ public class TrivyScanner extends CommandScanner {
             for (JsonNode misconf : result.path("Misconfigurations")) {
                 if (misconf.isObject() && "FAIL".equals(text(misconf, "Status", "FAIL"))) {
                     findings.add(new Finding("trivy", text(misconf, "ID", "?"), severity(misconf), target,
-                            positiveInt(misconf.path("CauseMetadata"), "StartLine"), text(misconf, "Title", "")));
+                            positiveInt(misconf.path("CauseMetadata"), "StartLine"), text(misconf, "Title", ""),
+                            positiveInt(misconf.path("CauseMetadata"), "EndLine")));
                 }
             }
         }

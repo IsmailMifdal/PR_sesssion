@@ -83,7 +83,7 @@ public class WorkerConfig {
             BillingSettings billing, ReviewNotifier notifier) {
         String billingUrl = billing.frontUrl().isEmpty() ? null : billing.frontUrl() + "/console/facturation";
         return new ReviewPipeline(props, queue, store, github, checkout, scanners.scanners(), publisher, quota,
-                billingUrl, notifier);
+                billingUrl, notifier, billing.frontUrl().isEmpty() ? null : billing.frontUrl());
     }
 
     @Bean

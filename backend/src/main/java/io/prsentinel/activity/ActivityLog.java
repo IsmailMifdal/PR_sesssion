@@ -29,8 +29,12 @@ public class ActivityLog {
     public static final String PORTAIL_OUVERT = "PORTAIL_OUVERT";
     public static final String ABONNEMENT = "ABONNEMENT";
     public static final String DONNEES_EXPORTEES = "DONNEES_EXPORTEES";
+    public static final String ALERTE_ECARTEE = "ALERTE_ECARTEE";
+    public static final String ALERTE_RETABLIE = "ALERTE_RETABLIE";
+    public static final String ANALYSE_RELANCEE = "ANALYSE_RELANCEE";
     public static final Set<String> ACTIONS = Set.of(CONNEXION, DECONNEXION, NOTIFICATIONS_MODIFIEES,
-            PAIEMENT_DEMARRE, PORTAIL_OUVERT, ABONNEMENT, DONNEES_EXPORTEES);
+            PAIEMENT_DEMARRE, PORTAIL_OUVERT, ABONNEMENT, DONNEES_EXPORTEES, ALERTE_ECARTEE, ALERTE_RETABLIE,
+            ANALYSE_RELANCEE);
 
     private static final Logger log = LoggerFactory.getLogger(ActivityLog.class);
     private static final ObjectMapper JSON = new ObjectMapper();

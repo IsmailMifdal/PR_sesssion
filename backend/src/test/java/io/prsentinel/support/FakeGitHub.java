@@ -41,6 +41,10 @@ public class FakeGitHub implements AutoCloseable {
     public final Map<String, String> repoFiles = Collections.synchronizedMap(new LinkedHashMap<>());
     /** Si non nul, toute requête hors jeton renvoie ce code. */
     public volatile Integer failWith;
+    /** Si vrai, une revue avec des commentaires de ligne est refusée (422), comme quand une ligne sort du diff. */
+    public volatile boolean rejectLineComments;
+    /** Conclusions successives des checks, dans l'ordre (un check « en cours » n'y figure pas). */
+    public final List<String> conclusions = Collections.synchronizedList(new ArrayList<>());
 
     public FakeGitHub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -138,14 +142,30 @@ public class FakeGitHub implements AutoCloseable {
             }
         }
         if (path.matches("/repos/.+/pulls/\\d+/reviews") && method.equals("POST")) {
+            if (rejectLineComments && !body.path("comments").isEmpty()) {
+                respond(ex, 422, MAPPER.createObjectNode().put("message", "line must be part of the diff"), null);
+                return;
+            }
             reviews.add(body);
             respond(ex, 200, MAPPER.createObjectNode().put("id", 900 + reviews.size()), null);
             return;
         }
         if (path.matches("/repos/.+/check-runs") && method.equals("POST")) {
             checkRuns.add(body);
+            if (body.has("conclusion")) {
+                conclusions.add(body.path("conclusion").asText());
+            }
             respond(ex, 201, MAPPER.createObjectNode().put("id", 700 + checkRuns.size()), null);
             return;
+        }
+        if (path.matches("/repos/.+/check-runs/\\d+") && method.equals("PATCH")) {
+            int index = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1)) - 701;
+            if (index >= 0 && index < checkRuns.size()) {
+                ((ObjectNode) checkRuns.get(index)).setAll((ObjectNode) body); // même objet : état courant du check
+                conclusions.add(body.path("conclusion").asText());
+                respond(ex, 200, MAPPER.createObjectNode().put("id", 701 + index), null);
+                return;
+            }
         }
         respond(ex, 404, MAPPER.createObjectNode().put("message", "Not Found"), null);
     }

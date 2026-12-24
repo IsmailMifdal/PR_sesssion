@@ -13,8 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -80,11 +82,18 @@ public class GitHubOAuthClient {
 
     public record Installation(long id, String compte) {}
 
-    /** Installations de l'app accessibles à l'utilisateur, et leurs dépôts (« owner/repo »). */
-    public record Access(List<Installation> installations, List<String> repos) {}
+    /** Installations accessibles, leurs dépôts (« owner/repo »), et ceux où la personne peut écrire. */
+    public record Access(List<Installation> installations, List<String> repos, Set<String> writable) {
+
+        /** Accès en lecture seule. */
+        public Access(List<Installation> installations, List<String> repos) {
+            this(installations, repos, Set.of());
+        }
+    }
 
     public Access access(String token) {
         List<String> repos = new ArrayList<>();
+        Set<String> writable = new HashSet<>();
         List<Installation> installations = new ArrayList<>();
         for (JsonNode inst : paginate(token, settings.apiUrl() + "/user/installations?per_page=100", "installations")) {
             long id = inst.path("id").asLong(0);
@@ -97,10 +106,14 @@ public class GitHubOAuthClient {
                 String name = r.path("full_name").asText("");
                 if (name.matches("[\\w.-]+/[\\w.-]+")) {
                     repos.add(name);
+                    JsonNode p = r.path("permissions");
+                    if (p.path("push").asBoolean() || p.path("maintain").asBoolean() || p.path("admin").asBoolean()) {
+                        writable.add(name);
+                    }
                 }
             }
         }
-        return new Access(installations, repos);
+        return new Access(installations, repos, writable);
     }
 
     private List<JsonNode> paginate(String token, String first, String field) {

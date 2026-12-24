@@ -44,4 +44,14 @@ class RepoConfigTest {
         assertThatThrownBy(() -> RepoConfig.parse("ignorer:\n" + "  - x\n".repeat(51)))
                 .isInstanceOf(RepoConfig.InvalidConfigException.class);
     }
+
+    @Test
+    void blockingLevel() {
+        assertThat(RepoConfig.EMPTY.blocking()).isEqualTo(RepoConfig.Blocking.CRITIQUE);
+        assertThat(RepoConfig.parse("bloquer: Haute\n").blocking()).isEqualTo(RepoConfig.Blocking.HAUTE);
+        assertThat(RepoConfig.parse("ignorer: [\"a/**\"]\nbloquer: jamais\n").blocking())
+                .isEqualTo(RepoConfig.Blocking.JAMAIS);
+        assertThatThrownBy(() -> RepoConfig.parse("bloquer: parfois")).isInstanceOf(RepoConfig.InvalidConfigException.class);
+        assertThatThrownBy(() -> RepoConfig.parse("bloquer: false")).isInstanceOf(RepoConfig.InvalidConfigException.class);
+    }
 }

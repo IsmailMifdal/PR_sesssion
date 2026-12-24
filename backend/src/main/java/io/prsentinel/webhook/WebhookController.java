@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.prsentinel.privacy.DataPurge;
 import java.util.ArrayList;
 import java.util.List;
+import io.prsentinel.agent.SafeFiles;
 import io.prsentinel.config.SentinelProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -62,6 +63,9 @@ public class WebhookController {
         if (event.equals("installation") || event.equals("installation_repositories")) {
             return uninstall(event, body);
         }
+        if (event.equals("check_run") || event.equals("check_suite")) {
+            return rerun(event, body);
+        }
         if (!event.equals("pull_request")) {
             return accepted(Map.of("status", "ignored"));
         }
@@ -115,6 +119,30 @@ public class WebhookController {
             return accepted(Map.of("status", "purged"));
         }
         return accepted(Map.of("status", "ignored"));
+    }
+
+    /**
+     * Bouton « Re-run » de GitHub sur notre check : l'analyse du commit repart. La PR est retrouvée par nos propres
+     * tâches (GitHub ne la fournit pas pour les PR venant d'un fork).
+     */
+    private ResponseEntity<Map<String, Object>> rerun(String event, byte[] body) {
+        JsonNode json;
+        try {
+            json = mapper.readTree(body);
+        } catch (IOException e) {
+            return error(HttpStatus.BAD_REQUEST, "payload invalide");
+        }
+        JsonNode target = json.path(event);
+        boolean ours = event.equals("check_suite") || props.github().checkName().equals(target.path("name").asText());
+        String repo = json.path("repository").path("full_name").asText("");
+        String sha = target.path("head_sha").asText("");
+        if (!json.path("action").asText().equals("rerequested") || !ours || !sha.matches("[0-9a-f]{40}")) {
+            return accepted(Map.of("status", "ignored"));
+        }
+        int n = queue.rerun(repo, sha, null);
+        log.info("relance demandée sur GitHub pour {} @ {} : {} tâche(s)", SafeFiles.displayPath(repo),
+                sha.substring(0, 12), n);
+        return accepted(Map.of("status", n > 0 ? "queued" : "ignored"));
     }
 
     /** Lit au plus {@code limit} octets ; {@code null} si le corps est plus gros. */

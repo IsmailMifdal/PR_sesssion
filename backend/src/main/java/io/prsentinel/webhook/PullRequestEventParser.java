@@ -23,7 +23,11 @@ public final class PullRequestEventParser {
         if (payload == null || !payload.isObject()) {
             throw new InvalidPayloadException("payload JSON objet attendu");
         }
-        if (!SCANNED_ACTIONS.contains(text(payload, "action"))) {
+        String action = text(payload, "action");
+        // Branche cible modifiée : même commit, mais la PR n'apporte plus les mêmes lignes. Sans nouvelle analyse, une
+        // PR validée vers une branche de travail garderait son check vert une fois redirigée vers main.
+        boolean retargeted = action.equals("edited") && payload.path("changes").path("base").isObject();
+        if (!SCANNED_ACTIONS.contains(action) && !retargeted) {
             return Optional.empty();
         }
         long installationId = positiveLong(payload, "installation", "id");
@@ -44,7 +48,7 @@ public final class PullRequestEventParser {
         if (!SHA.matcher(base).matches()) {
             throw new InvalidPayloadException("pull_request.base.sha invalide");
         }
-        return Optional.of(new NewJob(deliveryId, installationId, repo, (int) number, head, base));
+        return Optional.of(new NewJob(deliveryId, installationId, repo, (int) number, head, base, retargeted));
     }
 
     private static JsonNode node(JsonNode root, String... path) {

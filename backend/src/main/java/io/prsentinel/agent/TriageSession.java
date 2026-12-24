@@ -166,7 +166,7 @@ public class TriageSession {
         List<String> lines = masker.maskFile(f.path(), read.get());
         int center = f.line() == null ? 1 : f.line();
         int start = Math.max(1, center - EXCERPT_CONTEXT);
-        int end = Math.min(lines.size(), f.line() == null ? 40 : center + EXCERPT_CONTEXT);
+        int end = Math.min(lines.size(), f.line() == null ? 40 : f.lastLine() + EXCERPT_CONTEXT);
         StringBuilder sb = new StringBuilder();
         for (int n = start; n <= end; n++) {
             sb.append(f.line() != null && n == f.line() ? "> " : "  ").append(n).append(": ").append(lines.get(n - 1))

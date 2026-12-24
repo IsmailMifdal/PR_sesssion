@@ -38,6 +38,19 @@ public record PullRequestDiff(Map<String, Set<Integer>> changedLines, Map<String
         return !wholeFiles.contains(path) && lines != null && line != null && lines.contains(line);
     }
 
+    /** Première ligne de [{@code from}, {@code to}] où GitHub accepte un commentaire. */
+    public Optional<Integer> firstCommentable(String path, Integer from, Integer to) {
+        if (from == null || to == null) {
+            return Optional.empty();
+        }
+        for (int n = from; n <= to; n++) {
+            if (commentable(path, n)) {
+                return Optional.of(n);
+            }
+        }
+        return Optional.empty();
+    }
+
     public Optional<String> patch(String path) {
         return Optional.ofNullable(patches.get(path));
     }

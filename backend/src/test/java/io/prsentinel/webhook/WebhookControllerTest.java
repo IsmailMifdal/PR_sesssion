@@ -116,4 +116,34 @@ class WebhookControllerTest extends PostgresTestBase {
         assertThat(WebhookController.readBounded(new java.io.ByteArrayInputStream(new byte[11]), 10)).isNull();
         assertThat(WebhookController.readBounded(new java.io.ByteArrayInputStream(new byte[10]), 10)).hasSize(10);
     }
+
+    @Test
+    void changingTheTargetBranchQueuesANewAnalysisOfTheSameCommit() throws Exception {
+        send(bytes(pullRequest()), "pull_request", "d-1");
+        jdbc.sql("UPDATE scan_job SET status = 'done'").update();
+        var edited = pullRequest("edited", SHA_A, 7);
+        send(bytes(edited), "pull_request", "d-2").andExpect(jsonPath("$.status").value("ignored")); // titre modifié
+        edited.putObject("changes").putObject("base").putObject("sha").put("from", "f".repeat(40));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) edited.path("pull_request").path("base")).put("sha", SHA_B);
+        send(bytes(edited), "pull_request", "d-3").andExpect(jsonPath("$.status").value("queued"));
+        assertThat(jdbc.sql("SELECT status || '/' || forcee || '/' || base_sha FROM scan_job").query(String.class).single())
+                .isEqualTo("queued/true/" + SHA_B);
+    }
+
+    @Test
+    void theRerunButtonOfOurCheckRequeuesTheCommit() throws Exception {
+        send(bytes(pullRequest()), "pull_request", "d-1");
+        jdbc.sql("UPDATE scan_job SET status = 'dead'").update();
+        var root = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("action", "rerequested");
+        root.putObject("repository").put("full_name", "acme/widgets");
+        root.putObject("check_run").put("name", "Autre outil").put("head_sha", SHA_A);
+        send(bytes(root), "check_run", "d-2").andExpect(jsonPath("$.status").value("ignored"));
+        root.putObject("check_run").put("name", "PR Sentinel").put("head_sha", SHA_A);
+        send(bytes(root.deepCopy().put("action", "completed")), "check_run", "d-3")
+                .andExpect(jsonPath("$.status").value("ignored"));
+        send(bytes(root), "check_run", "d-4").andExpect(jsonPath("$.status").value("queued"));
+        assertThat(rows()).containsExactly(SHA_A + ":queued");
+        root.putObject("check_run").put("name", "PR Sentinel").put("head_sha", "9".repeat(40));
+        send(bytes(root), "check_run", "d-5").andExpect(jsonPath("$.status").value("ignored"));
+    }
 }

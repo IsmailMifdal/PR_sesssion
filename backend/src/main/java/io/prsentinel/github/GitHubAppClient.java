@@ -223,12 +223,40 @@ public class GitHubAppClient {
     /** @param conclusion {@code success}, {@code failure} ou {@code neutral} (revue non effectuée, ex. quota) */
     public long createCheckRun(String token, String repo, String name, String headSha, String conclusion,
             String title, String summary) {
+        return concludeCheckRun(token, repo, null, name, headSha, conclusion, title, summary, null);
+    }
+
+    /** Check « en cours », visible sur la PR dès le début de l'analyse. */
+    public long startCheckRun(String token, String repo, String name, String headSha, String title, String summary) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("name", name);
         payload.put("head_sha", headSha);
+        payload.put("status", "in_progress");
+        payload.put("output", Map.of("title", title, "summary", summary));
+        return send("POST", "/repos/" + repo + "/check-runs", token, payload).json().path("id").asLong();
+    }
+
+    /**
+     * Conclut un check run.
+     *
+     * @param checkRunId check « en cours » à conclure ; {@code null} pour en créer un directement conclu
+     * @param detailsUrl lien « Details » (revue dans la console), ou {@code null}
+     */
+    public long concludeCheckRun(String token, String repo, Long checkRunId, String name, String headSha,
+            String conclusion, String title, String summary, String detailsUrl) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("name", name);
         payload.put("status", "completed");
         payload.put("conclusion", conclusion);
         payload.put("output", Map.of("title", title, "summary", summary));
+        if (detailsUrl != null) {
+            payload.put("details_url", detailsUrl);
+        }
+        if (checkRunId != null) {
+            return send("PATCH", "/repos/" + repo + "/check-runs/" + checkRunId, token, payload).json().path("id")
+                    .asLong();
+        }
+        payload.put("head_sha", headSha);
         return send("POST", "/repos/" + repo + "/check-runs", token, payload).json().path("id").asLong();
     }
 
@@ -254,7 +282,9 @@ public class GitHubAppClient {
             }
             HttpResponse<byte[]> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
             if (resp.statusCode() >= 400) {
-                throw new GitHubException(method + " " + shortPath + " : HTTP " + resp.statusCode(), resp.statusCode());
+                boolean limited = rateLimited(resp);
+                throw new GitHubException(method + " " + shortPath + " : HTTP " + resp.statusCode()
+                        + (limited ? " (limite de débit)" : ""), resp.statusCode(), limited);
             }
             JsonNode json = resp.body().length == 0 ? mapper.createObjectNode() : mapper.readTree(resp.body());
             String next = resp.headers().firstValue("Link").map(GitHubAppClient::nextLink).orElse(null);
@@ -265,6 +295,16 @@ public class GitHubAppClient {
             Thread.currentThread().interrupt();
             throw new GitHubException(method + " " + shortPath + " : interrompu", null);
         }
+    }
+
+    /** Limite de débit primaire (quota épuisé) ou secondaire ({@code Retry-After}, message explicite). */
+    private static boolean rateLimited(HttpResponse<byte[]> resp) {
+        if (resp.statusCode() == 429) {
+            return true;
+        }
+        return resp.statusCode() == 403 && (resp.headers().firstValue("Retry-After").isPresent()
+                || resp.headers().firstValue("X-RateLimit-Remaining").filter("0"::equals).isPresent()
+                || new String(resp.body(), java.nio.charset.StandardCharsets.UTF_8).contains("rate limit"));
     }
 
     static String nextLink(String header) {

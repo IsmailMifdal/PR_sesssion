@@ -55,7 +55,7 @@ public class GitleaksScanner extends CommandScanner {
             }
             String rule = text(item, "RuleID", "?");
             findings.add(new Finding("gitleaks", rule, "SECRET", relativePath(text(item, "File", ""), source),
-                    positiveInt(item, "StartLine"), text(item, "Description", rule)));
+                    positiveInt(item, "StartLine"), text(item, "Description", rule), positiveInt(item, "EndLine")));
         }
         return findings;
     }
