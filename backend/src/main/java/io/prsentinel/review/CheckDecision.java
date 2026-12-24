@@ -14,8 +14,11 @@ import java.util.List;
  *
  * <p>La décision ne dépend que de faits enregistrés en base : elle peut être recalculée quand une alerte est
  * écartée ou rétablie, sans refaire l'analyse.
+ *
+ * @param conclusion titre en français, gardé en base : la console le traduit, et il se compare d'une revue à l'autre
+ * @param title titre publié, dans la langue du dépôt
  */
-public record CheckDecision(Outcome outcome, String title, String summary) {
+public record CheckDecision(Outcome outcome, String conclusion, String title, String summary) {
 
     /** {@code NEUTRAL} : même constat qu'un échec, mais le dépôt a choisi de ne pas bloquer la fusion. */
     public enum Outcome { SUCCESS, FAILURE, NEUTRAL }
@@ -32,18 +35,19 @@ public record CheckDecision(Outcome outcome, String title, String summary) {
     }
 
     /** Valeur attendue par l'API GitHub. */
-    public String conclusion() {
+    public String githubConclusion() {
         return outcome.name().toLowerCase(java.util.Locale.ROOT);
     }
 
     static CheckDecision of(List<AgentReviewPublisher.Item> items, List<ScanResult> results, int dismissed,
-            Blocking blocking) {
+            Blocking blocking, Lang lang) {
         return evaluate(items.stream().map(i -> new Alert(i.finding().finding().severity(),
                 i.triaged() ? i.verdict().decision() : null, i.triaged() ? i.verdict().gravite() : null)).toList(),
-                results.stream().filter(r -> !r.isOk()).count(), dismissed, blocking);
+                results.stream().filter(r -> !r.isOk()).count(), dismissed, blocking, lang);
     }
 
-    static CheckDecision evaluate(List<Alert> alerts, long failedScanners, long dismissed, Blocking blocking) {
+    static CheckDecision evaluate(List<Alert> alerts, long failedScanners, long dismissed, Blocking blocking,
+            Lang lang) {
         long real = alerts.stream().filter(a -> a.decision() == Decision.VRAI_PROBLEME).count();
         long critical = alerts.stream()
                 .filter(a -> a.decision() == Decision.VRAI_PROBLEME && a.gravite() == Gravite.CRITIQUE).count();
@@ -57,44 +61,49 @@ public record CheckDecision(Outcome outcome, String title, String summary) {
         long untriagedSerious = alerts.stream().filter(a -> a.decision() == null
                 && TriageSession.HIGH_TOOL_SEVERITIES.contains(a.toolSeverity())).count();
 
-        String summary = real + " vrai(s) problème(s), " + toCheck + " à vérifier, " + dismissedByAgent
-                + " faux positif(s) écarté(s), " + untriaged + " non triée(s)."
-                + (dismissed > 0 ? " " + dismissed + " alerte(s) écartée(s) par décision humaine." : "")
-                + (failedScanners > 0 ? " " + failedScanners + " scanner(s) en échec." : "");
+        String summary = lang.t("{0} vrai(s) problème(s), {1} à vérifier, {2} faux positif(s) écarté(s), {3} non triée(s).",
+                real, toCheck, dismissedByAgent, untriaged)
+                + (dismissed > 0 ? lang.t(" {0} alerte(s) écartée(s) par décision humaine.", dismissed) : "")
+                + (failedScanners > 0 ? lang.t(" {0} scanner(s) en échec.", failedScanners) : "");
         if (critical > 0) {
-            return failed(blocking, "Faille critique détectée", summary);
+            return failed(blocking, lang, "Faille critique détectée", summary);
         }
         if (high > 0 && blocking == Blocking.HAUTE) {
-            return failed(blocking, "Faille grave détectée", summary);
+            return failed(blocking, lang, "Faille grave détectée", summary);
         }
         if (untriagedSerious > 0 || doubtful > 0 || failedScanners > 0) {
-            return failed(blocking, "Revue de sécurité incomplète : vérification humaine requise", summary);
+            return failed(blocking, lang, "Revue de sécurité incomplète : vérification humaine requise", summary);
         }
         if (real > 0) {
-            return new CheckDecision(Outcome.SUCCESS, real + " problème(s) de sécurité à corriger"
-                    + (high > 0 ? " (dont " + high + " grave(s))" : ""), summary);
+            return high > 0
+                    ? passed(lang, summary, "{0} problème(s) de sécurité à corriger (dont {1} grave(s))", real, high)
+                    : passed(lang, summary, "{0} problème(s) de sécurité à corriger", real);
         }
-        return new CheckDecision(Outcome.SUCCESS, untriaged > 0 ? "Alertes mineures non triées"
-                : "Aucun problème de sécurité confirmé", summary);
+        return passed(lang, summary, untriaged > 0 ? "Alertes mineures non triées" : "Aucun problème de sécurité confirmé");
     }
 
     /** Mode sans IA (agent inactif ou budget atteint) : échec s'il reste des alertes graves ou un scanner en échec. */
-    static CheckDecision raw(List<ScanResult> results, String reason, int dismissed, Blocking blocking) {
+    static CheckDecision raw(List<ScanResult> results, String reason, int dismissed, Blocking blocking, Lang lang) {
         long serious = results.stream().flatMap(r -> r.findings().stream()).filter(TriageSession::isHighSeverity).count();
         long failed = results.stream().filter(r -> !r.isOk()).count();
         long total = results.stream().mapToLong(r -> r.findings().size()).sum();
-        String summary = reason + " " + total + " alerte(s) brute(s), dont " + serious + " grave(s) ; "
-                + failed + " scanner(s) en échec."
-                + (dismissed > 0 ? " " + dismissed + " alerte(s) écartée(s) par décision humaine." : "");
+        String summary = lang.t("{0} {1} alerte(s) brute(s), dont {2} grave(s) ; {3} scanner(s) en échec.", lang.t(reason),
+                total, serious, failed)
+                + (dismissed > 0 ? lang.t(" {0} alerte(s) écartée(s) par décision humaine.", dismissed) : "");
         return serious > 0 || failed > 0
-                ? failed(blocking, "Alertes graves non triées : vérification humaine requise", summary)
-                : new CheckDecision(Outcome.SUCCESS, total == 0 ? "Aucune alerte" : "Alertes mineures uniquement", summary);
+                ? failed(blocking, lang, "Alertes graves non triées : vérification humaine requise", summary)
+                : passed(lang, summary, total == 0 ? "Aucune alerte" : "Alertes mineures uniquement");
     }
 
-    static CheckDecision failed(Blocking blocking, String title, String summary) {
+    private static CheckDecision passed(Lang lang, String summary, String title, Object... args) {
+        return new CheckDecision(Outcome.SUCCESS, Lang.FR.t(title, args), lang.t(title, args), summary);
+    }
+
+    /** @param summary déjà dans la langue du dépôt */
+    static CheckDecision failed(Blocking blocking, Lang lang, String title, String summary) {
         return blocking == Blocking.JAMAIS
-                ? new CheckDecision(Outcome.NEUTRAL, title, summary
-                        + " Mode observation (`bloquer: jamais`) : la fusion n'est pas bloquée.")
-                : new CheckDecision(Outcome.FAILURE, title, summary);
+                ? new CheckDecision(Outcome.NEUTRAL, title, lang.t(title), summary
+                        + lang.t(" Mode observation (`bloquer: jamais`) : la fusion n'est pas bloquée."))
+                : new CheckDecision(Outcome.FAILURE, title, lang.t(title), summary);
     }
 }

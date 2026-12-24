@@ -17,6 +17,8 @@ export interface ReviewSummary {
   aVerifier: number;
   fauxPositifs: number;
   graviteMax: Gravite | null;
+  /** Alertes écartées par une personne (absent des réponses d'une API plus ancienne). */
+  ecarteesHumain?: number;
 }
 
 export interface VerdictView {
@@ -39,11 +41,46 @@ export interface FindingView {
   verdict: VerdictView | null;
   /** Retour de la personne connectée : true (juste), false (faux), null (aucun). */
   monAvis?: boolean | null;
+  /** Décision humaine en vigueur qui écarte l'alerte. */
+  exception?: AlertException | null;
+  /** Faux pour les revues antérieures à cette fonction : il faut relancer l'analyse d'abord. */
+  ecartable?: boolean;
+}
+
+export type Motif = 'FAUX_POSITIF' | 'RISQUE_ACCEPTE' | 'CODE_DE_TEST';
+
+export interface AlertException {
+  id: number;
+  motif: Motif;
+  commentaire: string;
+  auteur: string | null;
+  date: string;
+  expireLe: string | null;
+}
+
+/** Ligne de la page « Exceptions ». */
+export interface ExceptionRow extends AlertException {
+  depot: string;
+  outil: string;
+  regle: string;
+  fichier: string;
+  ligne: number | null;
+  expiree: boolean;
+  peutAgir: boolean;
+  derniereRevue: number | null;
 }
 
 export interface ReviewDetail {
   revue: ReviewSummary;
   alertes: FindingView[];
+  /** Titre du check publié sur GitHub. */
+  conclusion?: string | null;
+  /** Droit d'écriture GitHub sur le dépôt : écarter une alerte, relancer l'analyse. */
+  peutAgir?: boolean;
+  enCours?: boolean;
+  checkEnAttente?: boolean;
+  /** Dernière revue de la même PR, si ce n'est pas celle-ci. */
+  plusRecente?: number | null;
 }
 
 export interface EvalReport {

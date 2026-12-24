@@ -46,7 +46,7 @@ public class ReviewStore {
 
     /** Faits nécessaires pour recalculer la conclusion d'une revue publiée. */
     public record ReviewFacts(long installationId, String repo, int pr, String sha, int failedScanners,
-            RepoConfig.Blocking blocking, int dismissed, List<CheckDecision.Alert> alerts) {}
+            RepoConfig.Blocking blocking, Lang lang, int dismissed, List<CheckDecision.Alert> alerts) {}
 
     public long startReview(long githubInstallationId, String repoFullName, int pr, String sha) {
         long installation = jdbc.sql("""
@@ -170,9 +170,10 @@ public class ReviewStore {
 
     /** Enregistre la conclusion publiée, et de quoi la recalculer. */
     public void recordConclusion(long reviewId, String title, boolean blocking, long failedScanners,
-            RepoConfig.Blocking policy) {
-        jdbc.sql("UPDATE review SET conclusion = ?, bloquante = ?, scanners_en_echec = ?, blocage = ? WHERE id = ?")
-                .params(title, blocking, failedScanners, policy.name(), reviewId).update();
+            RepoConfig.Blocking policy, Lang lang) {
+        jdbc.sql("UPDATE review SET conclusion = ?, bloquante = ?, scanners_en_echec = ?, blocage = ?, "
+                        + "langue = ? WHERE id = ?")
+                .params(title, blocking, failedScanners, policy.name(), lang.name(), reviewId).update();
     }
 
     /**
@@ -226,11 +227,12 @@ public class ReviewStore {
                             decision == null ? null : Verdict.Gravite.valueOf(rs.getString("gravite"))));
                 }).list();
         return jdbc.sql("""
-                SELECT i.github_installation_id, p.nom_complet, r.pr_numero, r.commit_sha, r.scanners_en_echec, r.blocage
+                SELECT i.github_installation_id, p.nom_complet, r.pr_numero, r.commit_sha, r.scanners_en_echec, r.blocage,
+                       r.langue
                 FROM review r JOIN repository p ON p.id = r.repository_id JOIN installation i ON i.id = p.installation_id
                 WHERE r.id = ? AND r.publiee""").param(reviewId)
                 .query((rs, i) -> new ReviewFacts(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4),
-                        rs.getInt(5), RepoConfig.Blocking.valueOf(rs.getString(6)), dismissed[0], alerts)).optional();
+                        rs.getInt(5), RepoConfig.Blocking.valueOf(rs.getString(6)), Lang.valueOf(rs.getString(7)), dismissed[0], alerts)).optional();
     }
 
     /** Revues restées EN_COURS au-delà du bail (worker arrêté) : passées en ECHEC. */

@@ -19,8 +19,9 @@ final class Publication {
      */
     static void finishWithCheck(GitHubAppClient github, ReviewStore store, ReviewPipeline.ReviewContext ctx,
             String checkName, CheckDecision decision) {
-        store.recordConclusion(ctx.reviewId(), decision.title(), decision.blocking(),
-                ctx.results().stream().filter(r -> !r.isOk()).count(), ctx.notes().blocking());
+        store.recordConclusion(ctx.reviewId(), decision.conclusion(), decision.blocking(),
+                ctx.results().stream().filter(r -> !r.isOk()).count(), ctx.notes().blocking(),
+                ctx.notes().lang());
         store.markPublished(ctx.reviewId());
         conclude(github, ctx.token(), ctx.job().repoFullName(), ctx.notes().checkRunId(), checkName,
                 ctx.job().headSha(), decision, ctx.notes().detailsUrl());
@@ -32,7 +33,7 @@ final class Publication {
         Long target = checkRunId;
         for (int attempt = 1; attempt <= CHECK_ATTEMPTS; attempt++) {
             try {
-                github.concludeCheckRun(token, repo, target, checkName, sha, d.conclusion(), d.title(), d.summary(),
+                github.concludeCheckRun(token, repo, target, checkName, sha, d.githubConclusion(), d.title(), d.summary(),
                         detailsUrl);
                 return true;
             } catch (GitHubException e) {

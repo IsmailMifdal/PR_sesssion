@@ -2,18 +2,19 @@ import { ReviewDetail } from '../models';
 
 /** Revue d'exemple, montrée avant la première vraie revue (aucun appel à l'API). */
 export const DEMO_REVIEW: ReviewDetail = {
+  conclusion: 'Faille critique détectée', peutAgir: true,
   revue: {
     id: 0, depot: 'exemple/boutique', pr: 42, commit: '3f9c2a7d1e8b4c6a0f5d9e2b7a1c4d8e6f0a3b5c', statut: 'TERMINEE',
     debut: '2026-11-24T09:12:00Z', dureeS: 11, coutUsd: 0.0074, tokens: 8920, bloquante: true,
     alertes: 4, vraisProblemes: 2, aVerifier: 0, fauxPositifs: 2, graviteMax: 'CRITIQUE',
   },
   alertes: [
-    { id: 1, outil: 'semgrep', regle: 'java.spring.security.audit.spring-sqli.spring-sqli',
+    { id: 1, ecartable: true, outil: 'semgrep', regle: 'java.spring.security.audit.spring-sqli.spring-sqli',
       fichier: 'src/main/java/boutique/UserRepository.java', ligne: 17, graviteOutil: 'ERROR', message: 'SQL injection',
       verdict: { decision: 'VRAI_PROBLEME', gravite: 'CRITIQUE', confiance: 0.97, modele: 'gpt-4o',
         explication: "Le paramètre « email » vient de la requête HTTP et est concaténé dans la requête SQL : un attaquant peut lire ou modifier toute la table users.",
         correctif: 'String sql = "SELECT name FROM users WHERE email = ?";\nreturn jdbc.queryForList(sql, String.class, email);' } },
-    { id: 2, outil: 'gitleaks', regle: 'generic-api-key', fichier: 'src/main/resources/application.yml', ligne: 12,
+    { id: 2, ecartable: true, outil: 'gitleaks', regle: 'generic-api-key', fichier: 'src/main/resources/application.yml', ligne: 12,
       graviteOutil: 'SECRET', message: 'Generic API key',
       verdict: { decision: 'VRAI_PROBLEME', gravite: 'HAUTE', confiance: 0.9, modele: 'gpt-4o',
         explication: "Clé d'API de paiement en clair dans la configuration versionnée : à révoquer, puis à lire depuis une variable d'environnement.",

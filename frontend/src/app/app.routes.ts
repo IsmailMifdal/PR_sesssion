@@ -41,6 +41,8 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/account.page').then((m) => m.AccountPage) },
       { path: 'reglages', title: 'Réglages du dépôt · PR Sentinel',
         loadComponent: () => import('./pages/repo-settings.page').then((m) => m.RepoSettingsPage) },
+      { path: 'exceptions', title: 'Exceptions · PR Sentinel',
+        loadComponent: () => import('./pages/exceptions.page').then((m) => m.ExceptionsPage) },
       { path: 'activite', title: "Journal d'activité · PR Sentinel",
         loadComponent: () => import('./pages/activity.page').then((m) => m.ActivityPage) },
       { path: 'evaluation', title: 'Évaluation · PR Sentinel',

@@ -14,6 +14,7 @@ CREATE INDEX scan_job_repo_sha_idx ON scan_job (repo_full_name, head_sha);
 ALTER TABLE review
     ADD COLUMN scanners_en_echec integer NOT NULL DEFAULT 0,
     ADD COLUMN conclusion        text,
+    ADD COLUMN langue            text NOT NULL DEFAULT 'FR' CHECK (langue IN ('FR', 'EN')),
     ADD COLUMN blocage           text NOT NULL DEFAULT 'CRITIQUE' CHECK (blocage IN ('CRITIQUE', 'HAUTE', 'JAMAIS'));
 
 -- contexte_hash : ligne signalée ET lignes voisines. Une exception ne vaut que pour ce code précis : s'il change,

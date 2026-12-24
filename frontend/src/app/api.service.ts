@@ -2,7 +2,7 @@ import { HttpClient, HttpInterceptorFn, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, catchError, throwError } from 'rxjs';
-import { Metrics, ReviewDetail, ReviewSummary } from './models';
+import { Metrics, Motif, ReviewDetail, ReviewSummary } from './models';
 import { SessionService } from './session.service';
 
 @Injectable({ providedIn: 'root' })
@@ -41,6 +41,19 @@ export class ApiService {
 
   withdrawFeedback(findingId: number): Observable<void> {
     return this.http.delete<void>(this.url(`/findings/${findingId}/feedback`));
+  }
+
+  /** Écarte une alerte (droit d'écriture requis) : le check GitHub est recalculé par le worker. */
+  dismiss(findingId: number, motif: Motif, commentaire: string): Observable<void> {
+    return this.http.put<void>(this.url(`/findings/${findingId}/exception`), { motif, commentaire });
+  }
+
+  restore(exceptionId: number): Observable<void> {
+    return this.http.delete<void>(this.url(`/exceptions/${exceptionId}`));
+  }
+
+  rerun(reviewId: number): Observable<void> {
+    return this.http.post<void>(this.url(`/reviews/${reviewId}/rerun`), null);
   }
 
   /** Réglages de notification d'un compte (slackWebhook : null = inchangé, '' = supprimé). */

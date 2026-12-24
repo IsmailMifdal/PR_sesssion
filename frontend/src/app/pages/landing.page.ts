@@ -1,31 +1,33 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { Meta } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { SessionService } from '../session.service';
 import { ThemeService } from '../ui/theme.service';
+import { LangSwitch } from '../i18n/lang-switch';
+import { LANG, TPipe, t } from '../i18n/i18n';
 import { Icon } from '../ui/icon';
 import { Logo } from '../ui/logo';
 
 /** Page publique : présentation du service, résultats mesurés, appel à l'action. */
 @Component({
   selector: 'app-landing',
-  // Pages publiques rédigées en français seulement, quelle que soit la langue de la console.
-  host: { lang: 'fr' },
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo],
+  imports: [RouterLink, Icon, Logo, LangSwitch, TPipe],
   template: `
     <header class="nav wrap">
       <a routerLink="/" class="plain"><app-logo /></a>
-      <nav aria-label="Navigation du site">
-        <a href="#fonctionnement" class="hide-sm">Fonctionnement</a>
-        <a href="#resultats" class="hide-sm">Résultats</a>
-        <a href="#offres" class="hide-sm">Offres</a>
+      <nav [attr.aria-label]="'Navigation du site' | t">
+        <a href="#fonctionnement" class="hide-sm">{{ 'Fonctionnement' | t }}</a>
+        <a href="#resultats" class="hide-sm">{{ 'Résultats' | t }}</a>
+        <a href="#offres" class="hide-sm">{{ 'Offres' | t }}</a>
         <a href="#faq" class="hide-sm">FAQ</a>
+        <app-lang-switch />
         <button type="button" class="btn ghost iconic" (click)="theme.toggle()"
-                [attr.aria-label]="theme.theme() === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'">
+                [attr.aria-label]="(theme.theme() === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre') | t">
           <app-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" />
         </button>
         <a class="btn primary" [routerLink]="session.connected() ? '/console' : '/connexion'">
-          {{ session.connected() ? 'Ouvrir la console' : 'Se connecter' }}
+          {{ (session.connected() ? 'Ouvrir la console' : 'Se connecter') | t }}
         </a>
       </nav>
     </header>
@@ -33,64 +35,62 @@ import { Logo } from '../ui/logo';
     <main id="contenu" tabindex="-1">
     <section class="hero wrap">
       <div class="hero-copy">
-        <span class="eyebrow"><app-icon name="spark" [size]="14" /> Revue de sécurité assistée par IA</span>
-        <h1>Les vraies failles de vos pull requests.<br /><span class="accent">Sans le bruit.</span></h1>
+        <span class="eyebrow"><app-icon name="spark" [size]="14" /> {{ 'Revue de sécurité assistée par IA' | t }}</span>
+        <h1>{{ 'Les vraies failles de vos pull requests.' | t }}<br /><span class="accent">{{ 'Sans le bruit.' | t }}</span></h1>
         <p class="lead">
-          PR Sentinel lance Semgrep, Gitleaks et Trivy sur chaque pull request, puis un agent lit le code
-          pour écarter les fausses alertes. Il ne reste que les problèmes réels, commentés sur la bonne ligne,
-          avec le correctif prêt à appliquer.
+          {{ 'PR Sentinel lance Semgrep, Gitleaks et Trivy sur chaque pull request, puis un agent lit le code pour écarter les fausses alertes. Il ne reste que les problèmes réels, commentés sur la bonne ligne, avec le correctif prêt à appliquer.' | t }}
         </p>
         <div class="cta">
           <a class="btn primary lg" [routerLink]="session.connected() ? '/console' : '/connexion'">
-            Essayer sur un dépôt <app-icon name="arrowRight" />
+            {{ 'Essayer sur un dépôt' | t }} <app-icon name="arrowRight" />
           </a>
-          <a class="btn lg" href="#resultats">Voir les résultats mesurés</a>
+          <a class="btn lg" href="#resultats">{{ 'Voir les résultats mesurés' | t }}</a>
         </div>
         <ul class="proof">
-          <li><app-icon name="check" [size]="16" /> GitHub App, installation en 2 minutes</li>
-          <li><app-icon name="check" [size]="16" /> Clone temporaire, effacé après l'analyse</li>
-          <li><app-icon name="check" [size]="16" /> ≈ 0,008 $ par PR</li>
+          <li><app-icon name="check" [size]="16" /> {{ 'GitHub App, installation en 2 minutes' | t }}</li>
+          <li><app-icon name="check" [size]="16" /> {{ "Clone temporaire, effacé après l'analyse" | t }}</li>
+          <li><app-icon name="check" [size]="16" /> {{ '≈ 0,008 $ par PR' | t }}</li>
         </ul>
       </div>
 
       <!-- Aperçu d'un commentaire de revue, tel que publié sur GitHub. -->
-      <figure class="preview card" aria-label="Exemple de commentaire publié sur une pull request">
+      <figure class="preview card" [attr.aria-label]="'Exemple de commentaire publié sur une pull request' | t">
         <div class="pv-head">
           <span class="file mono">src/main/java/demo/UserRepository.java</span>
-          <span class="sev critique"><i aria-hidden="true"></i>Critique</span>
+          <span class="sev critique"><i aria-hidden="true"></i>{{ 'Critique' | t }}</span>
         </div>
         <pre class="pv-code"><span class="ln">16</span>  String sql = "SELECT * FROM users WHERE name = '"
 <span class="ln del">17</span><span class="del">-     + name + "'";</span>
 <span class="ln add">17</span><span class="add">+ String sql = "SELECT * FROM users WHERE name = ?";</span></pre>
         <div class="pv-body">
           <div class="who"><span class="avatar"><app-icon name="shield" [size]="14" /></span>
-            <strong>pr-sentinel</strong><span class="muted">· vrai problème · confiance 100 %</span></div>
-          <p>La requête SQL concatène une entrée utilisateur : injection possible. Utiliser une requête préparée.</p>
+            <strong>pr-sentinel</strong><span class="muted">{{ '· vrai problème · confiance 100 %' | t }}</span></div>
+          <p>{{ 'La requête SQL concatène une entrée utilisateur : injection possible. Utiliser une requête préparée.' | t }}</p>
           <div class="pv-foot">
-            <span class="status fail">Check en échec : fusion bloquée</span>
-            <span class="muted small">2 fausses alertes écartées</span>
+            <span class="status fail">{{ 'Check en échec : fusion bloquée' | t }}</span>
+            <span class="muted small">{{ '2 fausses alertes écartées' | t }}</span>
           </div>
         </div>
       </figure>
     </section>
 
-    <section class="logos wrap" aria-label="Outils intégrés">
-      <span class="muted small">Construit sur des scanners reconnus</span>
+    <section class="logos wrap" [attr.aria-label]="'Outils intégrés' | t">
+      <span class="muted small">{{ 'Construit sur des scanners reconnus' | t }}</span>
       <div class="tools"><span>Semgrep</span><span>Gitleaks</span><span>Trivy</span><span>GitHub Checks</span><span>OpenAI</span></div>
     </section>
 
     <section id="fonctionnement" class="wrap block">
       <div class="block-head">
-        <span class="eyebrow">Fonctionnement</span>
-        <h2>De la pull request au verdict, en une dizaine de secondes</h2>
+        <span class="eyebrow">{{ 'Fonctionnement' | t }}</span>
+        <h2>{{ 'De la pull request au verdict, en une dizaine de secondes' | t }}</h2>
       </div>
       <ol class="steps">
         @for (s of steps; track s.title; let i = $index) {
           <li class="card">
             <span class="step-n">{{ i + 1 }}</span>
             <span class="step-ic"><app-icon [name]="s.icon" [size]="20" /></span>
-            <h3>{{ s.title }}</h3>
-            <p class="text-2">{{ s.text }}</p>
+            <h3>{{ s.title | t }}</h3>
+            <p class="text-2">{{ s.text | t }}</p>
           </li>
         }
       </ol>
@@ -98,62 +98,59 @@ import { Logo } from '../ui/logo';
 
     <section id="console" class="wrap block">
       <div class="block-head">
-        <span class="eyebrow">La console</span>
-        <h2>Chaque revue, détaillée et vérifiable</h2>
-        <p class="text-2">Verdict, gravité, explication, correctif et coût exact de chaque pull request, dans une console
-          multi-comptes où chacun ne voit que ses dépôts.</p>
+        <span class="eyebrow">{{ 'La console' | t }}</span>
+        <h2>{{ 'Chaque revue, détaillée et vérifiable' | t }}</h2>
+        <p class="text-2">{{ 'Verdict, gravité, explication, correctif et coût exact de chaque pull request, dans une console multi-comptes où chacun ne voit que ses dépôts.' | t }}</p>
       </div>
       <figure class="shot">
-        <img src="console.png" width="1280" height="800" loading="lazy" decoding="async"
-             alt="Console PR Sentinel : revue d'une pull request avec une injection SQL critique, son correctif et la jauge de confiance" />
-        <figcaption class="muted small">Capture de la console, avec des données d'exemple.</figcaption>
+        <img [src]="shot" width="1280" height="800" loading="lazy" decoding="async"
+             [alt]="'Console PR Sentinel : revue d’une pull request avec une injection SQL critique, son correctif et la jauge de confiance' | t" />
+        <figcaption class="muted small">{{ "Capture de la console, avec des données d'exemple." | t }}</figcaption>
       </figure>
     </section>
 
     <section id="resultats" class="wrap block">
       <div class="block-head">
-        <span class="eyebrow">Résultats mesurés</span>
-        <h2>Évalué sur des pull requests qu'il n'avait jamais vues</h2>
-        <p class="text-2">Banc de 10 PR tenues à l'écart pendant toute la mise au point, passé trois fois :
-          chiffres identiques à chaque passage. Comparé aux scanners seuls.</p>
+        <span class="eyebrow">{{ 'Résultats mesurés' | t }}</span>
+        <h2>{{ "Évalué sur des pull requests qu'il n'avait jamais vues" | t }}</h2>
+        <p class="text-2">{{ "Banc de 10 PR tenues à l'écart pendant toute la mise au point, passé trois fois : chiffres identiques à chaque passage. Comparé aux scanners seuls." | t }}</p>
       </div>
       <div class="results">
         @for (r of results; track r.label) {
           <div class="card result">
-            <span class="r-value">{{ r.value }}</span>
-            <span class="r-label">{{ r.label }}</span>
-            <span class="r-hint muted">{{ r.hint }}</span>
+            <span class="r-value">{{ r.value | t }}</span>
+            <span class="r-label">{{ r.label | t }}</span>
+            <span class="r-hint muted">{{ r.hint | t }}</span>
           </div>
         }
       </div>
       <div class="card compare">
         <div class="cmp-row">
-          <span class="cmp-name">Scanners seuls</span>
-          <div class="cmp-bar" role="img" aria-label="Scanners seuls : 35,5 % de fausses alertes">
+          <span class="cmp-name">{{ 'Scanners seuls' | t }}</span>
+          <div class="cmp-bar" role="img" [attr.aria-label]="'Scanners seuls : 35,5 % de fausses alertes' | t">
             <span [style.width.%]="35.5"></span></div>
-          <span class="cmp-val">35,5 %</span>
+          <span class="cmp-val">{{ '35,5 %' | t }}</span>
         </div>
         <div class="cmp-row">
-          <span class="cmp-name">Avec PR Sentinel</span>
-          <div class="cmp-bar good" role="img" aria-label="Avec PR Sentinel : 20 % de fausses alertes">
+          <span class="cmp-name">{{ 'Avec PR Sentinel' | t }}</span>
+          <div class="cmp-bar good" role="img" [attr.aria-label]="'Avec PR Sentinel : 20 % de fausses alertes' | t">
             <span [style.width.%]="20"></span></div>
-          <span class="cmp-val">20 %</span>
+          <span class="cmp-val">{{ '20 %' | t }}</span>
         </div>
-        <p class="muted small">Part des alertes restantes qui sont des fausses alertes (plus bas = mieux). Jeu tenu à l'écart ;
-          les chiffres du jeu de mise au point (12/12, 0 %) sont publiés à part dans la console.</p>
+        <p class="muted small">{{ "Part des alertes restantes qui sont des fausses alertes (plus bas = mieux). Jeu tenu à l'écart ; les chiffres du jeu de mise au point (12/12, 0 %) sont publiés à part dans la console." | t }}</p>
       </div>
     </section>
 
     <section class="wrap block">
       <div class="block-head">
-        <span class="eyebrow">Pensé pour la sécurité</span>
-        <h2>Un relecteur prudent, pas un oracle</h2>
+        <span class="eyebrow">{{ 'Pensé pour la sécurité' | t }}</span>
+        <h2>{{ 'Un relecteur prudent, pas un oracle' | t }}</h2>
       </div>
       <div class="features">
         @for (f of features; track f.title) {
           <div class="feature">
             <span class="f-ic"><app-icon [name]="f.icon" [size]="18" /></span>
-            <div><h3>{{ f.title }}</h3><p class="text-2">{{ f.text }}</p></div>
+            <div><h3>{{ f.title | t }}</h3><p class="text-2">{{ f.text | t }}</p></div>
           </div>
         }
       </div>
@@ -161,56 +158,56 @@ import { Logo } from '../ui/logo';
 
     <section id="offres" class="wrap block">
       <div class="block-head">
-        <span class="eyebrow">Offres</span>
-        <h2>Simple à démarrer, prévisible à l'usage</h2>
+        <span class="eyebrow">{{ 'Offres' | t }}</span>
+        <h2>{{ "Simple à démarrer, prévisible à l'usage" | t }}</h2>
       </div>
       <div class="plans">
         @for (p of plans; track p.name) {
           <div class="card plan" [class.featured]="p.featured">
-            @if (p.featured) { <span class="badge-top">Recommandé</span> }
-            <h3>{{ p.name }}</h3>
-            <p class="price"><strong>{{ p.price }}</strong> <span class="muted">{{ p.unit }}</span></p>
-            <p class="text-2 small">{{ p.pitch }}</p>
+            @if (p.featured) { <span class="badge-top">{{ 'Recommandé' | t }}</span> }
+            <h3>{{ p.name | t }}</h3>
+            <p class="price"><strong>{{ p.price | t }}</strong> <span class="muted">{{ p.unit | t }}</span></p>
+            <p class="text-2 small">{{ p.pitch | t }}</p>
             <ul>
-              @for (i of p.items; track i) { <li><app-icon name="check" [size]="16" /> {{ i }}</li> }
+              @for (i of p.items; track i) { <li><app-icon name="check" [size]="16" /> {{ i | t }}</li> }
             </ul>
-            <a class="btn" [class.primary]="p.featured" [routerLink]="session.connected() ? '/console' : '/connexion'">{{ p.cta }}</a>
+            <a class="btn" [class.primary]="p.featured" [routerLink]="session.connected() ? '/console' : '/connexion'">{{ p.cta | t }}</a>
           </div>
         }
       </div>
-      <p class="muted small center">Prix hors taxes, indicatifs : le montant exact figure sur la page de paiement Stripe.</p>
+      <p class="muted small center">{{ 'Prix hors taxes, indicatifs : le montant exact figure sur la page de paiement Stripe.' | t }}</p>
     </section>
 
     <section id="faq" class="wrap block">
       <div class="block-head">
-        <span class="eyebrow">Questions fréquentes</span>
-        <h2>Ce que les équipes nous demandent avant d'installer</h2>
+        <span class="eyebrow">{{ 'Questions fréquentes' | t }}</span>
+        <h2>{{ "À savoir avant d'installer" | t }}</h2>
       </div>
       <div class="faq">
         @for (q of faq; track q.q) {
           <details>
-            <summary>{{ q.q }}</summary>
-            <p class="text-2">{{ q.a }}</p>
+            <summary>{{ q.q | t }}</summary>
+            <p class="text-2">{{ q.a | t }}</p>
           </details>
         }
       </div>
     </section>
 
     <section class="wrap final card">
-      <h2>Arrêtez de trier les alertes à la main.</h2>
-      <p class="text-2">Installez la GitHub App, ouvrez une pull request : le premier verdict arrive avant la fin de votre café.</p>
+      <h2>{{ 'Arrêtez de trier les alertes à la main.' | t }}</h2>
+      <p class="text-2">{{ 'Installez la GitHub App, ouvrez une pull request : le premier verdict arrive avant la fin de votre café.' | t }}</p>
       <a class="btn primary lg" [routerLink]="session.connected() ? '/console' : '/connexion'">
-        Commencer <app-icon name="arrowRight" /></a>
+        {{ 'Commencer' | t }} <app-icon name="arrowRight" /></a>
     </section>
     </main>
 
     <footer class="wrap foot">
       <app-logo />
-      <nav class="legal small" aria-label="Informations légales">
-        <a routerLink="/confidentialite">Confidentialité</a>
-        <a routerLink="/conditions">Conditions</a>
-        <a routerLink="/mentions-legales">Mentions légales</a>
-        <a routerLink="/statut">Statut du service</a>
+      <nav class="legal small" [attr.aria-label]="'Informations légales' | t">
+        <a routerLink="/confidentialite">{{ 'Confidentialité' | t }}</a>
+        <a routerLink="/conditions">{{ 'Conditions' | t }}</a>
+        <a routerLink="/mentions-legales">{{ 'Mentions légales' | t }}</a>
+        <a routerLink="/statut">{{ 'Statut du service' | t }}</a>
       </nav>
     </footer>
   `,
@@ -260,7 +257,7 @@ import { Logo } from '../ui/logo';
     .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
     .steps li { padding: 1.3rem; display: grid; gap: .6rem; position: relative; align-content: start; }
     .step-n { position: absolute; top: 1rem; right: 1.1rem; font: 600 .8rem var(--mono); color: var(--muted); }
-    .step-ic, .f-ic { width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center;
+    .step-ic, .f-ic { flex: none; width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center;
       background: var(--accent-soft); color: var(--accent); }
     .steps p, .feature p { font-size: .9rem; }
 
@@ -291,6 +288,7 @@ import { Logo } from '../ui/logo';
     .plan ul { list-style: none; padding: 0; margin: .25rem 0 .5rem; display: grid; gap: .5rem; font-size: .9rem; flex: 1; }
     .plan li { display: flex; gap: .45rem; align-items: flex-start; }
     .plan .btn { justify-content: center; }
+    .plans + p { margin-top: 1rem; }
 
     .shot { margin: 0; display: grid; gap: .6rem; }
     .shot img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--border); box-shadow: var(--shadow); }
@@ -314,7 +312,9 @@ import { Logo } from '../ui/logo';
     }
     @media (max-width: 640px) {
       .hide-sm { display: none; }
-      .nav nav { gap: .5rem; }
+      .nav nav { gap: .4rem; }
+      .nav nav .btn.primary { padding: 0 .75rem; font-size: .85rem; }
+      .plain ::ng-deep .name { display: none; }
       .cmp-row { grid-template-columns: 1fr 52px; }
       .cmp-name { grid-column: 1 / -1; }
     }
@@ -322,7 +322,16 @@ import { Logo } from '../ui/logo';
 })
 export class LandingPage {
   protected readonly session = inject(SessionService);
+
+  constructor() {
+    // Description du document dans la langue affichée (partage, lecteurs d'écran) ; index.html porte la version française.
+    inject(Meta).updateTag({ name: 'description', content: t('PR Sentinel analyse chaque pull request avec Semgrep, Gitleaks et Trivy, écarte les fausses alertes grâce à un agent IA et commente les vraies failles avec le correctif.') });
+  }
+
   protected readonly theme = inject(ThemeService);
+
+  /** Capture dans la langue affichée. */
+  protected readonly shot = LANG === 'en' ? 'console-en.png' : 'console.png';
 
   protected readonly steps = [
     { icon: 'git', title: 'Pull request ouverte', text: 'La GitHub App reçoit un webhook signé et place la revue dans une file PostgreSQL.' },
@@ -344,15 +353,19 @@ export class LandingPage {
     { icon: 'shield', title: 'Secrets masqués', text: "Les secrets détectés sont masqués avant tout envoi au modèle ; les fichiers sensibles ne sont jamais lus." },
     { icon: 'code', title: 'Correctifs applicables', text: 'Suggestions GitHub multi-lignes, ancrées sur les bonnes lignes et à la bonne indentation.' },
     { icon: 'alert', title: 'Garde-fous contre l’injection', text: 'Une instruction glissée dans le code ne suffit pas à faire taire une alerte grave : le modèle fort doit confirmer.' },
+    { icon: 'filter', title: 'Le dernier mot reste à l’équipe', text: 'Fausse alerte ? Une personne qui a le droit d’écriture l’écarte avec une justification : la fusion se débloque, et la décision tombe si le code change.' },
+    { icon: 'bell', title: 'Jamais deux fois le même commentaire', text: 'D’un push à l’autre, seules les nouvelles failles sont commentées. Quand un problème disparaît, la revue le dit.' },
+    { icon: 'target', title: 'Observer avant de bloquer', text: 'Commencez sans rien bloquer, puis passez aux failles critiques ou graves, dépôt par dépôt, dans un fichier versionné.' },
     { icon: 'coin', title: 'Budget plafonné', text: 'Plafond de coût et de durée par PR ; chaque revue affiche ses jetons et son coût exacts.' },
   ];
 
   protected readonly faq = [
-    { q: 'Mon code est-il conservé ?', a: "Non. Le dépôt est cloné dans un dossier temporaire le temps de l'analyse, puis effacé. Nous gardons seulement l'emplacement, la règle, le verdict et l'explication de chaque alerte, pendant 365 jours au plus." },
-    { q: "Qu'est-ce qui est envoyé au modèle d'IA ?", a: "Quelques lignes autour de chaque alerte, jamais le dépôt entier. Les secrets détectés sont masqués avant l'envoi et les fichiers sensibles (.env, clés) ne sont jamais lus. Le tri utilise les modèles d'OpenAI via leur API." },
+    { q: 'Mon code est-il conservé ?', a: "Non. Le dépôt est cloné dans un dossier temporaire le temps de l'analyse, puis effacé. Nous gardons seulement l'emplacement, la règle, le verdict, l'explication et le correctif proposé de chaque alerte, pendant 365 jours au plus." },
+    { q: "Qu'est-ce qui est envoyé au modèle d'IA ?", a: "Quelques lignes autour de chaque alerte, et les extraits que l'agent demande pour trancher ; jamais le dépôt entier. Les secrets détectés sont masqués avant l'envoi et les fichiers sensibles (.env, clés) ne sont jamais lus. Le tri utilise les modèles d'OpenAI via leur API." },
     { q: "Quels langages sont couverts ?", a: "Le code Java et TypeScript/JavaScript (règles Semgrep, dont le Top 10 OWASP), les secrets dans tous les fichiers (Gitleaks) et les dépendances vulnérables des principaux écosystèmes (Trivy)." },
-    { q: "Et si l'agent se trompe ?", a: "Cela arrive : sur 10 PR jamais vues pendant la mise au point, 20 % des alertes restantes étaient encore fausses, mais aucune faille n'a été manquée. Les cas graves sont confirmés par un second modèle, le check reste bloquant en cas de doute, et un 👎 sur un verdict nous signale l'erreur." },
+    { q: "Et si l'agent se trompe ?", a: "Cela arrive : sur 10 PR jamais vues pendant la mise au point, 20 % des alertes restantes étaient encore fausses, mais aucune faille n'a été manquée. Les cas graves sont confirmés par un second modèle. Si l'alerte est fausse, une personne qui a le droit d'écriture sur le dépôt l'écarte avec une justification, et la fusion se débloque sans relancer l'analyse." },
     { q: 'Combien de temps pour installer ?', a: "Environ cinq minutes : installer la GitHub App, choisir les dépôts, ouvrir une pull request. Rien à ajouter à votre CI." },
+    { q: 'Est-ce que cela va bloquer mes développeurs ?', a: "Seulement si vous le voulez. Par défaut, le check échoue sur une faille critique ou quand une alerte grave n'a pas pu être vérifiée. En mode observation, il commente sans jamais bloquer." },
     { q: 'Peut-on exclure des dossiers ?', a: "Oui, avec un fichier .prsentinel.yml à la racine du dépôt (dossiers de tests, code tiers). Il est lu sur la branche cible, pour qu'une PR ne puisse pas s'exclure elle-même ; les secrets restent toujours signalés." },
     { q: 'Comment résilier ?', a: "Depuis la console, en un clic, sans engagement : l'abonnement s'arrête à la fin de la période payée. Désinstaller l'app sur GitHub efface aussitôt les données du compte." },
   ];

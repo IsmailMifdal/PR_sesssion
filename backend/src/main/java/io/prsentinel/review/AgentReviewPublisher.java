@@ -69,7 +69,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
                 .sorted((a, b) -> RawReportRenderer.bySeverity().compare(a.finding(), b.finding())).toList();
         TriageSession.Result session = new TriageSession(cfg, agent).run(
                 ordered.stream().map(ReviewStore.StoredFinding::finding).toList(), ctx.source(), ctx.diff(),
-                cfg.dailyBudgetUsdPerRepo().subtract(spent), ctx.meter());
+                cfg.dailyBudgetUsdPerRepo().subtract(spent), ctx.meter(), ctx.notes().lang() == Lang.EN);
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < ordered.size(); i++) {
             ReviewStore.StoredFinding sf = ordered.get(i);
@@ -83,7 +83,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         }
 
         CheckDecision decision = CheckDecision.of(items, ctx.results(), ctx.notes().dismissed().size(),
-                ctx.notes().blocking());
+                ctx.notes().blocking(), ctx.notes().lang());
         Progress progress = Progress.since(ctx.notes().previous(), items, ctx);
         ctx.ensureLeaseOwner().run(); // ne jamais publier si un autre worker a repris la tâche
         if (progress.worthPublishing(decision)) {
@@ -134,7 +134,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         }
 
         boolean worthPublishing(CheckDecision decision) {
-            return hasNewIssues() || fixed > 0 || !decision.title().equals(previous.conclusion());
+            return hasNewIssues() || fixed > 0 || !decision.conclusion().equals(previous.conclusion());
         }
     }
 
@@ -257,37 +257,43 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
             var block = fixBlock(item, ctx);
             if (block.isPresent()) { // ancré sur le bloc remplacé, pour que la suggestion s'applique proprement
                 comments.add(new GitHubAppClient.ReviewComment(f.path(), block.get().start(), block.get().end(),
-                        lineComment(item, block)));
+                        lineComment(item, block, ctx.notes().lang(), ctx.notes().detailsUrl())));
             } else {
-                comments.add(new GitHubAppClient.ReviewComment(f.path(), anchor.get(), lineComment(item, block)));
+                comments.add(new GitHubAppClient.ReviewComment(f.path(), anchor.get(), lineComment(item, block, ctx.notes().lang(), ctx.notes().detailsUrl())));
             }
         }
         return new Inline(comments, covered);
     }
 
-    static String lineComment(Item item, java.util.Optional<FixBlock> block) {
+    static String lineComment(Item item, java.util.Optional<FixBlock> block, Lang lang, String detailsUrl) {
         Finding f = item.finding().finding();
         Verdict v = item.verdict();
         StringBuilder sb = new StringBuilder();
-        sb.append("**").append(v.gravite().name()).append("**")
-                .append(v.decision() == Decision.A_VERIFIER ? " · à vérifier" : "")
+        sb.append("**").append(lang.t(v.gravite().name())).append("**")
+                .append(v.decision() == Decision.A_VERIFIER ? " · " + lang.t("à vérifier") : "")
                 .append(" · ").append(code(f.ruleId(), 120)).append(" · ").append(code(f.path() + ":" + f.line()))
                 .append("\n\n").append(escape(v.explication(), Verdict.MAX_EXPLANATION_CHARS)).append("\n");
         boolean hasFix = v.decision() == Decision.VRAI_PROBLEME && v.correctif() != null && !v.correctif().isBlank();
         if (block.isPresent()) {
-            sb.append("\n_Correctif proposé par l'IA (lignes ").append(block.get().start()).append(" à ")
-                    .append(block.get().end()).append("), à relire avant de l'appliquer :_\n")
+            sb.append("\n").append(lang.t("_Correctif proposé par l'IA (lignes {0} à {1}), à relire avant de l'appliquer :_",
+                    block.get().start(), block.get().end())).append("\n")
                     .append(MarkdownSafety.fencedSuggestion(block.get().code())).append("\n");
         } else if (hasFix && SuggestionPolicy.accept(v.correctif()).isPresent()) {
             // Correctif sûr mais bloc à remplacer incertain : montré pour inspiration, pas applicable en un clic.
-            sb.append("\n_Piste de correctif (non applicable en un clic : à adapter à la main) :_\n")
+            sb.append("\n").append(lang.t("_Piste de correctif (non applicable en un clic : à adapter à la main) :_"))
+                    .append("\n")
                     .append(MarkdownSafety.fencedCode(v.correctif())).append("\n");
         } else if (hasFix) {
-            sb.append("\n_Correctif non publié : il ne passe pas le contrôle de sécurité des suggestions._\n");
+            sb.append("\n").append(lang.t("_Correctif non publié : il ne passe pas le contrôle de sécurité des suggestions._"))
+                    .append("\n");
         }
-        sb.append("\n<sub>").append(f.tool()).append(" · confiance ")
-                .append(String.format(Locale.FRANCE, "%.2f", v.confiance())).append(" · ")
-                .append(item.triage().model()).append("</sub>");
+        sb.append("\n<sub>").append(f.tool()).append(" · ")
+                .append(lang.t("confiance {0}", String.format(lang.locale(), "%.2f", v.confiance()))).append(" · ")
+                .append(item.triage().model());
+        if (detailsUrl != null) { // l'issue est indiquée là où le développeur est bloqué, pas dans une documentation
+            sb.append(" · ").append(lang.t("Fausse alerte ? [Écartez-la avec une justification]({0})", detailsUrl));
+        }
+        sb.append("</sub>");
         return sb.toString();
     }
 }

@@ -908,6 +908,28 @@ class ReviewPipelineTest extends PostgresTestBase {
         assertThat(fake.conclusions.getLast()).isEqualTo("failure");
     }
 
+    /** Tout ce qui est publié suit la langue du dépôt, y compris un check recalculé plus tard ; la base garde le français. */
+    @Test
+    void aRepositorySetToEnglishGetsEnglishReviews() {
+        fake.repoFiles.put(".prsentinel.yml@" + "0".repeat(40), "langue: en\n");
+        FakeChatModel model = always(ISSUE);
+        worker = workerWith(List.of(new GrepScanner("semgrep", "DANGER", seen), new BrokenScanner("trivy")), model,
+                agent(30, "1.00"));
+        enqueue("d-1", sha);
+        worker.runOnce();
+        assertThat(model.prompts.getFirst().getContents()).contains("« explication » en anglais");
+        var review = fake.reviews.getFirst();
+        assertThat(review.path("body").asText()).contains("Critical vulnerability found", "the check blocks the merge",
+                "| Real issues |", "trivy failed").doesNotContain("vrai", "alerte", "fusion");
+        assertThat(review.path("comments").get(0).path("body").asText()).startsWith("**CRITICAL**").contains("confidence 0.");
+        assertThat(jdbc.sql("SELECT conclusion || '/' || langue FROM review").query(String.class).single())
+                .isEqualTo("Faille critique détectée/EN");
+        dismiss("FAUX_POSITIF");
+        worker.runOnce();
+        assertThat(fake.checkRuns.getLast().path("output").path("summary").asText())
+                .contains("dismissed by a human decision").doesNotContain("alerte");
+    }
+
     @Test
     void observationModeReportsWithoutBlockingAndHighModeBlocksEarlier() {
         String high = FakeChatModel.verdict("VRAI_PROBLEME", "HAUTE", null, 0.9);

@@ -36,6 +36,7 @@ import { LangSwitch } from '../i18n/lang-switch';
           <a routerLink="/console" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
             <app-icon name="grid" /> {{ "Vue d'ensemble" | t }}</a>
           <a routerLink="/console/revues" routerLinkActive="active"><app-icon name="list" /> {{ 'Revues' | t }}</a>
+          <a routerLink="/console/exceptions" routerLinkActive="active"><app-icon name="filter" /> {{ 'Exceptions' | t }}</a>
           <a routerLink="/console/evaluation" routerLinkActive="active"><app-icon name="target" /> {{ 'Évaluation' | t }}</a>
           <a routerLink="/console/reglages" routerLinkActive="active"><app-icon name="layers" /> {{ 'Réglages du dépôt' | t }}</a>
           <span class="section second">{{ 'Compte' | t }}</span>

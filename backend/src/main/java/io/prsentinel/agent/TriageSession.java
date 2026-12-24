@@ -52,6 +52,12 @@ public class TriageSession {
     }
 
     public Result run(List<Finding> ordered, Path source, PullRequestDiff diff, BigDecimal budgetLeft, UsageMeter meter) {
+        return run(ordered, source, diff, budgetLeft, meter, false);
+    }
+
+    /** @param english explications en anglais (réglage du dépôt) */
+    public Result run(List<Finding> ordered, Path source, PullRequestDiff diff, BigDecimal budgetLeft, UsageMeter meter,
+            boolean english) {
         Instant deadline = clock.instant().plus(cfg.timeBudget());
         SecretMasker masker = new SecretMasker(secretLines(ordered));
         BigDecimal startCost = meter.cost();
@@ -75,7 +81,7 @@ public class TriageSession {
                 continue;
             }
             analysed++;
-            Triage t = triageWithEscalation(f, source, diff, masker, meter);
+            Triage t = triageWithEscalation(f, source, diff, masker, meter, english);
             if (location != null && t != null) {
                 byLocation.put(location, t);
             }
@@ -86,11 +92,11 @@ public class TriageSession {
     }
 
     private Triage triageWithEscalation(Finding f, Path source, PullRequestDiff diff, SecretMasker masker,
-            UsageMeter meter) {
+            UsageMeter meter, boolean english) {
         boolean hasStrong = !cfg.strongModel().equals(cfg.model());
         Triage first;
         try {
-            first = triageOnce(f, source, diff, masker, cfg.model(), meter);
+            first = triageOnce(f, source, diff, masker, cfg.model(), meter, english);
         } catch (Verdict.InvalidVerdictException e) {
             if (!hasStrong) {
                 log.warn("alerte {}:{} non triée : {}", f.path(), f.line(), e.getMessage());
@@ -99,7 +105,7 @@ public class TriageSession {
             // Le petit modèle n'a pas su produire un verdict valide : le modèle fort essaie avant d'abandonner.
             log.info("alerte {}:{} : réponse invalide du petit modèle, essai avec le modèle fort", f.path(), f.line());
             try {
-                return triageOnce(f, source, diff, masker, cfg.strongModel(), meter);
+                return triageOnce(f, source, diff, masker, cfg.strongModel(), meter, english);
             } catch (Verdict.InvalidVerdictException e2) {
                 log.warn("alerte {}:{} non triée : {}", f.path(), f.line(), e2.getMessage());
                 return null; // non triée : le check reste en échec plutôt que de passer en silence
@@ -118,7 +124,7 @@ public class TriageSession {
             boolean confirmIssue = v.decision() == Verdict.Decision.VRAI_PROBLEME && !dependency;
             boolean confirmCritical = criticalIssue && !dependency;
             if ((confirmCritical || dismissedSerious || confirmIssue) && hasStrong) {
-                t = triageOnce(f, source, diff, masker, cfg.strongModel(), meter); // second avis
+                t = triageOnce(f, source, diff, masker, cfg.strongModel(), meter, english); // second avis
             }
             return t;
         } catch (Verdict.InvalidVerdictException e) {
@@ -134,9 +140,9 @@ public class TriageSession {
     }
 
     private Triage triageOnce(Finding f, Path source, PullRequestDiff diff, SecretMasker masker, String model,
-            UsageMeter meter) {
+            UsageMeter meter, boolean english) {
         AgentTools tools = new AgentTools(source, diff, masker, cfg.maxToolCalls());
-        return agent.triage(f, excerpt(source, f, masker), tools, model, meter, masker);
+        return agent.triage(f, excerpt(source, f, masker), tools, model, meter, masker, english);
     }
 
     /** Lignes signalées par Gitleaks : tout jeton y sera masqué avant envoi au modèle. */

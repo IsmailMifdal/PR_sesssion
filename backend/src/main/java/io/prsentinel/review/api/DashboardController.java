@@ -69,9 +69,10 @@ public class DashboardController {
      * @param peutAgir la personne a le droit d'écriture sur le dépôt GitHub
      * @param enCours une analyse de cette PR est en file ou en cours
      * @param checkEnAttente une décision vient de changer : le check va être recalculé
+     * @param plusRecente dernière revue de la même PR, si ce n'est pas celle-ci
      */
     public record ReviewDetail(ReviewSummary revue, List<FindingView> alertes, String conclusion, boolean peutAgir,
-            boolean enCours, boolean checkEnAttente) {}
+            boolean enCours, boolean checkEnAttente, Long plusRecente) {}
 
     private static final String SUMMARY_SQL = """
             SELECT r.id, p.nom_complet AS depot, r.pr_numero, r.commit_sha, r.statut, r.debut,
@@ -296,11 +297,13 @@ public class DashboardController {
                 SELECT r.conclusion,
                        EXISTS (SELECT 1 FROM scan_job j WHERE j.repo_full_name = :depot AND j.pr_number = :pr
                                AND j.status IN ('queued', 'running')) AS en_cours,
-                       EXISTS (SELECT 1 FROM check_refresh c WHERE c.review_id = r.id) AS check_en_attente
+                       EXISTS (SELECT 1 FROM check_refresh c WHERE c.review_id = r.id) AS check_en_attente,
+                       (SELECT max(n.id) FROM review n WHERE n.repository_id = r.repository_id AND n.pr_numero = r.pr_numero
+                          AND n.id > r.id AND n.publiee) AS plus_recente
                 FROM review r WHERE r.id = :id""").param("depot", s.depot()).param("pr", s.pr()).param("id", id)
                 .query((rs, i) -> ResponseEntity.ok(new ReviewDetail(s, findings, rs.getString("conclusion"),
                         sessions.canWrite(viewer, s.depot()), rs.getBoolean("en_cours"),
-                        rs.getBoolean("check_en_attente")))).single();
+                        rs.getBoolean("check_en_attente"), (Long) rs.getObject("plus_recente")))).single();
     }
 
     @GetMapping("/metrics")
