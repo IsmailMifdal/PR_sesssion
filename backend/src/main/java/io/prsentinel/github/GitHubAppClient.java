@@ -130,6 +130,23 @@ public class GitHubAppClient {
         }
     }
 
+    /** @param author identifiant GitHub de l'auteur de la PR */
+    public record PullRequest(boolean closed, String author) {}
+
+    /** État actuel d'une PR ; vide si GitHub ne la connaît pas. */
+    public Optional<PullRequest> pullRequest(String token, String repo, int pr) {
+        try {
+            JsonNode p = send("GET", "/repos/" + repo + "/pulls/" + pr, token, null).json();
+            return Optional.of(new PullRequest("closed".equals(p.path("state").asText()),
+                    p.path("user").path("login").asText("")));
+        } catch (GitHubException e) {
+            if (Integer.valueOf(404).equals(e.status())) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
     // --- Diff de la PR ---------------------------------------------------------------------------
 
     /** Lignes ajoutées par la PR, fichier par fichier (fichiers supprimés exclus). */

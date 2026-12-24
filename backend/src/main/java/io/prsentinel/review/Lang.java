@@ -66,6 +66,10 @@ public enum Lang {
                 "Daily AI budget reached for this repository: raw, untriaged alerts.");
         en("Analyse de sécurité en cours", "Security analysis in progress");
         en("Semgrep, Gitleaks et Trivy, puis triage des alertes.", "Semgrep, Gitleaks and Trivy, then alert triage.");
+        en("Plusieurs pull requests partagent ce commit, donc ce check : le résultat le plus strict s'applique.",
+                "Several pull requests share this commit, and therefore this check: the strictest result applies.");
+        en("Écartées par décision humaine", "Dismissed by a human decision");
+        en("écartée par l'auteur de cette PR", "dismissed by the author of this PR");
         en("Remplacée par une analyse plus récente", "Replaced by a newer analysis");
         en("Un push ou une demande plus récente a remplacé cette analyse.",
                 "A newer push or request has replaced this analysis.");

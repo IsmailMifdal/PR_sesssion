@@ -74,7 +74,7 @@ public class WorkerConfig {
             return new AgentReviewPublisher(props, github, store, new TriageAgent(model));
         }
         log.warn("agent IA inactif (clé absente ou sentinel.agent.enabled=false) : alertes brutes");
-        return new RawCommentPublisher(github, store, props.github().checkName(), null);
+        return new RawCommentPublisher(github, store, null);
     }
 
     @Bean

@@ -31,12 +31,15 @@ public class WebhookController {
     private final JobQueue queue;
     private final ObjectMapper mapper;
     private final DataPurge purge;
+    private final CheckLedger checks;
 
-    public WebhookController(SentinelProperties props, JobQueue queue, ObjectMapper mapper, DataPurge purge) {
+    public WebhookController(SentinelProperties props, JobQueue queue, ObjectMapper mapper, DataPurge purge,
+            CheckLedger checks) {
         this.props = props;
         this.queue = queue;
         this.mapper = mapper;
         this.purge = purge;
+        this.checks = checks;
         props.webhook().secretBytes(); // échoue au démarrage si le secret est faible ou absent
     }
 
@@ -72,7 +75,15 @@ public class WebhookController {
 
         NewJob job;
         try {
-            var parsed = PullRequestEventParser.parse(request.getHeader("X-GitHub-Delivery"), mapper.readTree(body));
+            JsonNode payload = mapper.readTree(body);
+            var closed = PullRequestEventParser.closed(payload);
+            if (closed.isPresent()) {
+                // Une PR fermée ne doit plus bloquer celles qui partagent son commit.
+                NewJob pr = closed.get();
+                return accepted(Map.of("status", checks.oweIfShared(pr.installationId(), pr.repoFullName(), pr.headSha(),
+                        pr.prNumber()) ? "check" : "ignored"));
+            }
+            var parsed = PullRequestEventParser.parse(request.getHeader("X-GitHub-Delivery"), payload);
             if (parsed.isEmpty()) {
                 return accepted(Map.of("status", "ignored"));
             }

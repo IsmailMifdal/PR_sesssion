@@ -35,11 +35,11 @@ public class ReviewWorker implements SmartLifecycle {
     /** Traite au plus une tâche ; {@code false} si la file était vide. */
     public boolean runOnce() {
         for (ScanJob lost : queue.reapExpired()) { // worker arrêté en pleine analyse, essais épuisés
-            pipeline.abandon(lost, "L'analyse a été interrompue plusieurs fois.");
+            pipeline.abandon(lost, "L'analyse a été interrompue plusieurs fois."); // check conclu juste après
         }
         store.reapStale(props.queue().lease());
         // Avant les analyses : la personne qui vient d'écarter une alerte attend que le check change.
-        if (pipeline.refreshOneCheck()) {
+        if (pipeline.settleNextCheck()) {
             return true;
         }
         Optional<ScanJob> claimed = queue.claim(props.queue().lease());
@@ -54,6 +54,7 @@ public class ReviewWorker implements SmartLifecycle {
             if (!queue.complete(job)) {
                 log.warn("tâche {} : bail perdu avant la fin", job.id());
             }
+            pipeline.settleCheck(job);
         } catch (ReviewPipeline.LeaseLostException e) {
             log.warn("tâche {} : bail repris par un autre worker, rien publié", job.id());
         } catch (InterruptedException e) {
@@ -77,6 +78,7 @@ public class ReviewWorker implements SmartLifecycle {
         log.warn("tâche {} en échec ({}) → {}", job.id(), e.getMessage(), status.orElse("bail perdu"));
         if (status.filter("dead"::equals).isPresent()) {
             pipeline.abandon(job, publicReason(e));
+            pipeline.settleCheck(job);
         }
     }
 
@@ -114,6 +116,10 @@ public class ReviewWorker implements SmartLifecycle {
 
     @Override
     public void start() {
+        int recovered = queue.recoverIgnoredRequests();
+        if (recovered > 0) {
+            log.info("{} analyse(s) redemandée(s) pendant le déploiement : remises en file", recovered);
+        }
         running = true;
         thread = Thread.ofVirtual().name("review-worker").start(this::loop);
     }

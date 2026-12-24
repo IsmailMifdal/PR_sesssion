@@ -41,6 +41,7 @@ public class DataPurge {
     @Transactional
     public void installation(long githubInstallationId) {
         jdbc.sql("DELETE FROM scan_job WHERE installation_id = ?").param(githubInstallationId).update();
+        jdbc.sql("DELETE FROM check_a_conclure WHERE installation_id = ?").param(githubInstallationId).update();
         int n = jdbc.sql("DELETE FROM installation WHERE github_installation_id = ?").param(githubInstallationId).update();
         jdbc.sql("DELETE FROM user_installation WHERE github_installation_id = ?").param(githubInstallationId).update();
         jdbc.sql("DELETE FROM notification_settings WHERE github_installation_id = ?").param(githubInstallationId).update();
@@ -54,6 +55,7 @@ public class DataPurge {
     public void repositories(Collection<String> fullNames) {
         for (String repo : fullNames) {
             jdbc.sql("DELETE FROM scan_job WHERE repo_full_name = ?").param(repo).update();
+            jdbc.sql("DELETE FROM check_a_conclure WHERE depot = ?").param(repo).update();
             jdbc.sql("DELETE FROM repository WHERE nom_complet = ?").param(repo).update();
             jdbc.sql("DELETE FROM user_repo WHERE depot = ?").param(repo).update();
         }

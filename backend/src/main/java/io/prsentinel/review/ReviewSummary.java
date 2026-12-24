@@ -115,7 +115,19 @@ final class ReviewSummary {
     }
 
     static String location(Finding f) {
-        return code(f.path() + (f.line() != null ? ":" + f.line() : ""));
+        return location(f.path(), f.line());
+    }
+
+    static String location(String path, Integer line) {
+        return code(path + (line != null ? ":" + line : ""));
+    }
+
+    static String reason(ReviewStore.HumanException e, Lang lang) {
+        return switch (e.motif()) {
+            case "RISQUE_ACCEPTE" -> lang.t("risque accepté");
+            case "CODE_DE_TEST" -> lang.t("code de test");
+            default -> lang.t("faux positif");
+        };
     }
 
     /** Ce qui n'a pas été commenté, et pourquoi : rien n'est écarté en silence. */
@@ -124,11 +136,7 @@ final class ReviewSummary {
         Lang lang = n.lang();
         if (!n.dismissed().isEmpty()) {
             out.add(lang.t("{0} alerte(s) écartée(s) par décision humaine : {1}.", n.dismissed().size(), n.dismissed().stream()
-                    .limit(10).map(d -> location(d.finding().finding()) + " (" + lang.t(switch (d.exception().motif()) {
-                        case "RISQUE_ACCEPTE" -> "risque accepté";
-                        case "CODE_DE_TEST" -> "code de test";
-                        default -> "faux positif";
-                    }) + (d.exception().auteur() == null ? "" : ", " + escape(d.exception().auteur(), 60)) + ")")
+                    .limit(10).map(d -> location(d.finding().finding()) + " (" + reason(d.exception(), lang) + (d.exception().auteur() == null ? "" : ", " + escape(d.exception().auteur(), 60)) + ")")
                     .collect(Collectors.joining(", ")) + (n.dismissed().size() > 10 ? "…" : "")));
         }
         if (n.preexisting() > 0) {

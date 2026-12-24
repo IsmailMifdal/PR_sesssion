@@ -82,6 +82,24 @@ class WebhookControllerTest extends PostgresTestBase {
         assertThat(rows()).isEmpty();
     }
 
+    /** Une PR fermée ne doit plus bloquer une autre PR ouverte sur le même commit. */
+    @Test
+    void closingAPullRequestReopensTheQuestionForTheOthersOnThatCommit() throws Exception {
+        long installation = jdbc.sql("INSERT INTO installation (github_installation_id) VALUES (99) RETURNING id")
+                .query(Long.class).single();
+        long repo = jdbc.sql("INSERT INTO repository (installation_id, nom_complet) VALUES (?, 'acme/widgets') RETURNING id")
+                .param(installation).query(Long.class).single();
+        jdbc.sql("INSERT INTO review (repository_id, pr_numero, commit_sha, publiee) VALUES (?, 7, ?, true)")
+                .params(repo, SHA_A).update();
+        send(bytes(pullRequest("closed", SHA_A, 7)), "pull_request", "d-1")
+                .andExpect(jsonPath("$.status").value("ignored"));
+        send(bytes(pullRequest("closed", SHA_A, 8)), "pull_request", "d-2")
+                .andExpect(jsonPath("$.status").value("check"));
+        assertThat(jdbc.sql("SELECT depot || '@' || commit_sha FROM check_a_conclure").query(String.class).list())
+                .containsExactly("acme/widgets@" + SHA_A);
+        assertThat(rows()).isEmpty(); // aucune analyse
+    }
+
     @Test
     void redeliveryIsIdempotent() throws Exception {
         byte[] body = bytes(pullRequest());

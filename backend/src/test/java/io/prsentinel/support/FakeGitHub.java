@@ -35,6 +35,10 @@ public class FakeGitHub implements AutoCloseable {
     public final List<JsonNode> checkRuns = Collections.synchronizedList(new ArrayList<>());
     /** Fichiers de la PR : nom → patch unifié. */
     public final Map<String, String> prFiles = Collections.synchronizedMap(new LinkedHashMap<>());
+    /** Nombre de mises à jour de check à refuser (403, limite de débit). */
+    public final AtomicInteger limitCheckPatches = new AtomicInteger();
+    public final java.util.Set<Integer> closedPulls = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    public volatile String pullAuthor = "carol";
     public final AtomicInteger tokenCalls = new AtomicInteger();
     public volatile String expiresAt = "2099-01-01T00:00:00Z";
     /** Fichiers du dépôt par « chemin@ref » (API contents). */
@@ -102,6 +106,13 @@ public class FakeGitHub implements AutoCloseable {
             }
             return;
         }
+        if (path.matches("/repos/.+/pulls/\\d+") && method.equals("GET")) {
+            ObjectNode pr = MAPPER.createObjectNode().put("state",
+                    closedPulls.contains(Integer.valueOf(path.substring(path.lastIndexOf('/') + 1))) ? "closed" : "open");
+            pr.putObject("user").put("login", pullAuthor);
+            respond(ex, 200, pr, null);
+            return;
+        }
         if (path.matches("/repos/.+/pulls/\\d+/files") && method.equals("GET")) {
             ArrayNode files = MAPPER.createArrayNode();
             prFiles.forEach((name, patch) -> {
@@ -160,6 +171,11 @@ public class FakeGitHub implements AutoCloseable {
         }
         if (path.matches("/repos/.+/check-runs/\\d+") && method.equals("PATCH")) {
             int index = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1)) - 701;
+            if (limitCheckPatches.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
+                ex.getResponseHeaders().add("Retry-After", "60");
+                respond(ex, 403, MAPPER.createObjectNode().put("message", "secondary rate limit"), null);
+                return;
+            }
             if (index >= 0 && index < checkRuns.size()) {
                 ((ObjectNode) checkRuns.get(index)).setAll((ObjectNode) body); // même objet : état courant du check
                 conclusions.add(body.path("conclusion").asText());

@@ -23,8 +23,16 @@ public record CheckDecision(Outcome outcome, String conclusion, String title, St
     /** {@code NEUTRAL} : même constat qu'un échec, mais le dépôt a choisi de ne pas bloquer la fusion. */
     public enum Outcome { SUCCESS, FAILURE, NEUTRAL }
 
-    /** Une alerte encore ouverte ; {@code decision} et {@code gravite} sont {@code null} si elle n'est pas triée. */
-    record Alert(String toolSeverity, Decision decision, Gravite gravite) {}
+    /**
+     * Une alerte encore ouverte ; {@code decision} et {@code gravite} sont {@code null} si elle n'est pas triée.
+     *
+     * @param restored écartée pendant l'analyse puis rétablie : personne ne l'a jugée, elle compte comme grave
+     */
+    record Alert(String toolSeverity, Decision decision, Gravite gravite, boolean restored) {
+        boolean seriousTool() {
+            return TriageSession.HIGH_TOOL_SEVERITIES.contains(toolSeverity);
+        }
+    }
 
     public boolean success() {
         return outcome == Outcome.SUCCESS;
@@ -42,7 +50,7 @@ public record CheckDecision(Outcome outcome, String conclusion, String title, St
     static CheckDecision of(List<AgentReviewPublisher.Item> items, List<ScanResult> results, int dismissed,
             Blocking blocking, Lang lang) {
         return evaluate(items.stream().map(i -> new Alert(i.finding().finding().severity(),
-                i.triaged() ? i.verdict().decision() : null, i.triaged() ? i.verdict().gravite() : null)).toList(),
+                i.triaged() ? i.verdict().decision() : null, i.triaged() ? i.verdict().gravite() : null, false)).toList(),
                 results.stream().filter(r -> !r.isOk()).count(), dismissed, blocking, lang);
     }
 
@@ -59,7 +67,7 @@ public record CheckDecision(Outcome outcome, String conclusion, String title, St
         long dismissedByAgent = alerts.stream().filter(a -> a.decision() == Decision.FAUX_POSITIF).count();
         long untriaged = alerts.stream().filter(a -> a.decision() == null).count();
         long untriagedSerious = alerts.stream().filter(a -> a.decision() == null
-                && TriageSession.HIGH_TOOL_SEVERITIES.contains(a.toolSeverity())).count();
+                && (a.seriousTool() || a.restored())).count();
 
         String summary = lang.t("{0} vrai(s) problème(s), {1} à vérifier, {2} faux positif(s) écarté(s), {3} non triée(s).",
                 real, toCheck, dismissedByAgent, untriaged)
@@ -83,16 +91,26 @@ public record CheckDecision(Outcome outcome, String conclusion, String title, St
     }
 
     /** Mode sans IA (agent inactif ou budget atteint) : échec s'il reste des alertes graves ou un scanner en échec. */
-    static CheckDecision raw(List<ScanResult> results, String reason, int dismissed, Blocking blocking, Lang lang) {
-        long serious = results.stream().flatMap(r -> r.findings().stream()).filter(TriageSession::isHighSeverity).count();
-        long failed = results.stream().filter(r -> !r.isOk()).count();
-        long total = results.stream().mapToLong(r -> r.findings().size()).sum();
+    static CheckDecision raw(List<Alert> alerts, long failed, String reason, long dismissed, Blocking blocking, Lang lang) {
+        long serious = alerts.stream().filter(Alert::seriousTool).count();
+        long total = alerts.size();
         String summary = lang.t("{0} {1} alerte(s) brute(s), dont {2} grave(s) ; {3} scanner(s) en échec.", lang.t(reason),
                 total, serious, failed)
                 + (dismissed > 0 ? lang.t(" {0} alerte(s) écartée(s) par décision humaine.", dismissed) : "");
         return serious > 0 || failed > 0
                 ? failed(blocking, lang, "Alertes graves non triées : vérification humaine requise", summary)
                 : passed(lang, summary, total == 0 ? "Aucune alerte" : "Alertes mineures uniquement");
+    }
+
+    /** Conclusion d'une revue publiée, d'après la base : exceptions en vigueur maintenant, et non pendant l'analyse. */
+    static CheckDecision of(ReviewStore.ReviewFacts f) {
+        return switch (f.statut()) {
+            case "ECHEC" -> failed(f.blocking(), f.lang(), f.conclusion(), f.note());
+            case "IGNOREE" -> new CheckDecision(Outcome.NEUTRAL, f.conclusion(), f.lang().t(f.conclusion()), f.note());
+            default -> f.note() != null
+                    ? raw(f.alerts(), f.failedScanners(), f.note(), f.dismissed().size(), f.blocking(), f.lang())
+                    : evaluate(f.alerts(), f.failedScanners(), f.dismissed().size(), f.blocking(), f.lang());
+        };
     }
 
     private static CheckDecision passed(Lang lang, String summary, String title, Object... args) {

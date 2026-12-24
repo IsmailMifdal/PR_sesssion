@@ -61,7 +61,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         BigDecimal spent = store.costToday(repo);
         if (spent.compareTo(cfg.dailyBudgetUsdPerRepo()) >= 0) {
             log.info("budget IA quotidien atteint pour {} : alertes brutes", repo);
-            return new RawCommentPublisher(github, store, props.github().checkName(),
+            return new RawCommentPublisher(github, store,
                     "Budget IA quotidien atteint pour ce dépôt : alertes brutes, non triées.").publish(ctx);
         }
 
@@ -92,8 +92,9 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
             log.info("{}#{} : rien de nouveau depuis la revue précédente, check mis à jour sans nouvelle revue", repo,
                     ctx.job().prNumber());
         }
-        store.markCommented(items.stream().filter(i -> progress.alreadyCommented(i)).map(i -> i.finding().id()).toList());
-        Publication.finishWithCheck(github, store, ctx, props.github().checkName(), decision);
+        store.markCommented(List.copyOf(progress.commented()));
+        store.recordPublished(ctx.reviewId(), decision.conclusion(), decision.blocking(),
+                ctx.results().stream().filter(r -> !r.isOk()).count(), ctx.notes().blocking(), ctx.notes().lang(), null);
         return new ReviewPipeline.PublishOutcome(ctx.meter().tokensIn(), ctx.meter().tokensOut(), ctx.meter().cost(),
                 decision.blocking(), progress.hasNewIssues());
     }
@@ -102,27 +103,45 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
      * Ce qui a changé depuis la dernière revue de la PR. Sans cela, chaque push répéterait les mêmes commentaires
      * sur les mêmes lignes et une PR relue dix fois deviendrait illisible.
      */
-    record Progress(ReviewStore.PreviousReview previous, List<Item> open, int fixed) {
+    record Progress(ReviewStore.PreviousReview previous, List<Item> open, Set<Long> commented, Set<Long> known, int fixed) {
 
         static Progress since(ReviewStore.PreviousReview previous, List<Item> items, ReviewPipeline.ReviewContext ctx) {
             List<Item> open = items.stream().filter(i -> i.triaged() && i.verdict().decision() != Decision.FAUX_POSITIF)
                     .toList();
             if (previous == null) {
-                return new Progress(null, open, 0);
+                return new Progress(null, open, Set.of(), Set.of(), 0);
             }
+            List<ReviewStore.StoredFinding> present = new ArrayList<>(items.stream().map(Item::finding).toList());
+            ctx.notes().dismissed().forEach(d -> present.add(d.finding()));
+            Set<Long> known = matching(present, previous.open());
             // Un scanner en échec ne prouve rien : on n'annonce une correction que si tous ont répondu.
             boolean complete = ctx.results().stream().allMatch(io.prsentinel.scan.ScanResult::isOk);
-            var present = new HashSet<String>();
-            items.forEach(i -> present.add(i.finding().hash()));
-            ctx.notes().dismissed().forEach(d -> present.add(d.finding().hash()));
-            int fixed = complete ? (int) previous.open().stream().filter(h -> !present.contains(h)).count() : 0;
-            return new Progress(previous, open, fixed);
+            return new Progress(previous, open, matching(present, previous.commented()), known,
+                    complete ? previous.open().size() - known.size() : 0);
+        }
+
+        /**
+         * Alertes présentes qui étaient déjà dans la revue précédente. Chaque ancienne alerte n'en couvre qu'une : une
+         * seconde ligne identique dans le même fichier est un nouveau problème. À ligne égale, le même voisinage gagne.
+         */
+        static Set<Long> matching(List<ReviewStore.StoredFinding> present, List<ReviewStore.Mark> before) {
+            List<ReviewStore.Mark> left = new ArrayList<>(before);
+            Set<Long> found = new HashSet<>();
+            present.stream().filter(f -> left.remove(f.mark())).forEach(f -> found.add(f.id()));
+            for (var f : present) {
+                if (!found.contains(f.id())) {
+                    left.stream().filter(m -> m.hash().equals(f.hash())).findFirst().ifPresent(m -> {
+                        left.remove(m);
+                        found.add(f.id());
+                    });
+                }
+            }
+            return found;
         }
 
         /** Le fil de discussion existe déjà sur la PR ; GitHub le garde ancré à la ligne. */
         boolean alreadyCommented(Item i) {
-            return previous != null && i.triaged() && i.verdict().decision() != Decision.FAUX_POSITIF
-                    && previous.commented().contains(i.finding().hash());
+            return i.triaged() && i.verdict().decision() != Decision.FAUX_POSITIF && commented.contains(i.finding().id());
         }
 
         List<Item> carried() {
@@ -130,7 +149,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         }
 
         boolean hasNewIssues() {
-            return previous == null || open.stream().anyMatch(i -> !previous.open().contains(i.finding().hash()));
+            return previous == null || open.stream().anyMatch(i -> !known.contains(i.finding().id()));
         }
 
         boolean worthPublishing(CheckDecision decision) {

@@ -73,7 +73,7 @@ public class SubscriptionStore {
         return jdbc.sql("""
                 SELECT count(*) FROM review r JOIN repository p ON p.id = r.repository_id
                 JOIN installation i ON i.id = p.installation_id
-                WHERE i.github_installation_id = ? AND r.statut <> 'IGNOREE'
+                WHERE i.github_installation_id = ? AND r.statut <> 'IGNOREE' AND NOT (r.statut = 'ECHEC' AND r.publiee)
                   AND r.debut >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'""")
                 .param(githubInstallationId).query(Integer.class).single();
     }

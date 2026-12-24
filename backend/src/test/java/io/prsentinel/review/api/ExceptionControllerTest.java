@@ -91,7 +91,7 @@ class ExceptionControllerTest extends PostgresTestBase {
     }
 
     int refreshes() {
-        return jdbc.sql("SELECT count(*) FROM check_refresh").query(Integer.class).single();
+        return jdbc.sql("SELECT count(*) FROM check_a_conclure").query(Integer.class).single();
     }
 
     @Test

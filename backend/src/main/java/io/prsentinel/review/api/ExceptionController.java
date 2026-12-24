@@ -3,7 +3,7 @@ package io.prsentinel.review.api;
 import io.prsentinel.activity.ActivityLog;
 import io.prsentinel.auth.SessionStore;
 import io.prsentinel.auth.Viewer;
-import io.prsentinel.review.ReviewStore;
+import io.prsentinel.webhook.CheckLedger;
 import io.prsentinel.webhook.JobQueue;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -40,15 +40,15 @@ public class ExceptionController {
     static final int ACCEPTED_RISK_DAYS = 90;
 
     private final JdbcClient jdbc;
-    private final ReviewStore reviews;
+    private final CheckLedger checks;
     private final SessionStore sessions;
     private final JobQueue queue;
     private final ActivityLog activity;
 
-    public ExceptionController(JdbcClient jdbc, ReviewStore reviews, SessionStore sessions, JobQueue queue,
+    public ExceptionController(JdbcClient jdbc, CheckLedger checks, SessionStore sessions, JobQueue queue,
             ActivityLog activity) {
         this.jdbc = jdbc;
-        this.reviews = reviews;
+        this.checks = checks;
         this.sessions = sessions;
         this.queue = queue;
         this.activity = activity;
@@ -103,7 +103,8 @@ public class ExceptionController {
                         CASE WHEN :motif = 'RISQUE_ACCEPTE' THEN now() + make_interval(days => :jours) END)
                 ON CONFLICT (repository_id, contexte_hash) DO UPDATE SET motif = excluded.motif,
                     commentaire = excluded.commentaire, auteur_cle = excluded.auteur_cle,
-                    auteur_login = excluded.auteur_login, cree_le = now(), expire_le = excluded.expire_le""")
+                    auteur_login = excluded.auteur_login, cree_le = now(), expire_le = excluded.expire_le,
+                    expiration_traitee = false""")
                 .param("repo", t.repositoryId()).param("hash", t.hash()).param("outil", t.outil())
                 .param("regle", t.regle()).param("fichier", t.fichier()).param("ligne", t.ligne())
                 .param("motif", req.motif()).param("commentaire", comment).param("cle", author)
@@ -116,7 +117,7 @@ public class ExceptionController {
                     ON CONFLICT (finding_id, auteur_cle) DO UPDATE SET utile = false, commentaire = excluded.commentaire,
                         cree_le = now()""").params(id, author, viewer.login(), comment).update();
         }
-        reviews.requestCheckRefresh(t.repositoryId(), t.hash());
+        checks.oweForAlert(t.repositoryId(), t.hash());
         activity.record(viewer, t.installationId(), ActivityLog.ALERTE_ECARTEE, detail(t, req.motif()));
         return ResponseEntity.noContent().build();
     }
@@ -144,7 +145,7 @@ public class ExceptionController {
             return error(403, "ecriture");
         }
         jdbc.sql("DELETE FROM alerte_exception WHERE id = ?").param(id).update();
-        reviews.requestCheckRefresh(t.repositoryId(), t.hash());
+        checks.oweForAlert(t.repositoryId(), t.hash());
         activity.record(viewer, t.installationId(), ActivityLog.ALERTE_RETABLIE, detail(t, t.decision()));
         return ResponseEntity.noContent().build();
     }

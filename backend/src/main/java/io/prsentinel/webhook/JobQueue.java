@@ -58,7 +58,7 @@ public class JobQueue {
                             delivery_id = EXCLUDED.delivery_id, installation_id = EXCLUDED.installation_id,
                             base_sha = EXCLUDED.base_sha, max_attempts = EXCLUDED.max_attempts,
                             generation = nextval('scan_job_generation_seq'), received_at = now(), updated_at = now(),
-                            check_run_id = NULL, forcee = EXCLUDED.forcee, relance = false
+                            forcee = EXCLUDED.forcee, relance = false
                         WHERE scan_job.status IN ('done', 'dead', 'superseded')
                            OR (EXCLUDED.forcee AND scan_job.status = 'queued')
                         RETURNING id, generation""")
@@ -112,7 +112,6 @@ public class JobQueue {
                     attempts = CASE WHEN status = 'running' THEN attempts ELSE 0 END,
                     run_after = CASE WHEN status = 'running' THEN run_after ELSE now() END,
                     received_at = CASE WHEN status = 'running' THEN received_at ELSE now() END,
-                    check_run_id = CASE WHEN status = 'running' THEN check_run_id END,
                     status = CASE WHEN status = 'running' THEN 'running' ELSE 'queued' END,
                     updated_at = now()
                 WHERE repo_full_name = :repo AND head_sha = :sha AND (:pr::int IS NULL OR pr_number = :pr)""")
@@ -133,14 +132,8 @@ public class JobQueue {
         return new ScanJob(rs.getLong("id"), rs.getLong("installation_id"), rs.getString("repo_full_name"),
                 rs.getInt("pr_number"), rs.getString("head_sha"), rs.getString("base_sha"), rs.getInt("attempts"),
                 rs.getInt("max_attempts"), rs.getObject("lock_token", UUID.class), rs.getLong("generation"),
-                rs.getObject("received_at", java.time.OffsetDateTime.class), (Long) rs.getObject("check_run_id"),
+                rs.getObject("received_at", java.time.OffsetDateTime.class),
                 rs.getBoolean("forcee"));
-    }
-
-    /** Mémorise le check run « en cours » : un nouvel essai le reprend au lieu d'en créer un autre. */
-    public void attachCheckRun(ScanJob job, long checkRunId) {
-        jdbc.sql("UPDATE scan_job SET check_run_id = ? WHERE id = ? AND lock_token = ?")
-                .params(checkRunId, job.id(), job.lockToken()).update();
     }
 
     public Optional<ScanJob> claim(Duration lease) {
@@ -163,10 +156,15 @@ public class JobQueue {
                 .optional();
     }
 
-    /** Check de la tâche tel qu'enregistré en base (il a pu être créé après la réservation de {@code job}). */
-    public Long checkRunId(ScanJob job) {
-        return jdbc.sql("SELECT check_run_id FROM scan_job WHERE id = ? AND check_run_id IS NOT NULL").param(job.id())
-                .query(Long.class).optional().orElse(null);
+    /**
+     * Reprend les analyses redemandées qu'un worker d'une version antérieure a closes sans les faire (il ne connaît pas
+     * {@code forcee}) : pendant un déploiement, l'API peut être à jour avant lui. Le worker actuel remet toujours
+     * {@code forcee} à faux en terminant une tâche.
+     */
+    public int recoverIgnoredRequests() {
+        return jdbc.sql("""
+                UPDATE scan_job SET status = 'queued', attempts = 0, run_after = now(), updated_at = now()
+                WHERE status = 'done' AND forcee""").update();
     }
 
     /**
@@ -180,7 +178,7 @@ public class JobQueue {
                     attempts = CASE WHEN relance THEN 0 ELSE attempts END,
                     received_at = CASE WHEN relance THEN now() ELSE received_at END,
                     run_after = CASE WHEN relance THEN now() ELSE run_after END,
-                    forcee = relance, relance = false, check_run_id = NULL,
+                    forcee = relance, relance = false,
                     lock_token = NULL, locked_until = NULL, last_error = NULL, updated_at = now()
                 WHERE id = ? AND status = 'running' AND lock_token = ?""")
                 .params(job.id(), job.lockToken()).update() == 1;

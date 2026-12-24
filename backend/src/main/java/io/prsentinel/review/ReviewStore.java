@@ -2,18 +2,14 @@ package io.prsentinel.review;
 
 import io.prsentinel.agent.Verdict;
 import io.prsentinel.scan.Finding;
+import io.prsentinel.webhook.CheckLedger;
 import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -27,26 +23,56 @@ public class ReviewStore {
         this.jdbc = jdbc;
     }
 
-    /** Alerte enregistrée, avec son identifiant en base et l'empreinte de sa ligne (stable d'un push à l'autre). */
-    public record StoredFinding(long id, Finding finding, String hash) {}
+    /**
+     * Alerte enregistrée.
+     *
+     * @param hash empreinte de sa ligne, stable d'un push à l'autre
+     * @param context empreinte de la ligne et de ses voisines, ou {@code null} si le code est illisible
+     */
+    public record StoredFinding(long id, Finding finding, String hash, String context) {
+        public Mark mark() {
+            return new Mark(hash, context);
+        }
+    }
+
+    /** Alerte d'une revue précédente. Deux lignes identiques d'un même fichier ont la même empreinte de ligne. */
+    public record Mark(String hash, String context) {}
+
+    /** Registre des checks dus. */
+    CheckLedger checks() {
+        return new CheckLedger(jdbc);
+    }
 
     /** Alerte écartée par une personne : elle n'est ni triée, ni commentée, ni comptée dans le check. */
     public record HumanException(String motif, String auteur) {}
 
     /**
-     * Dernière revue publiée sur la même PR.
+     * Dernière revue triée et publiée sur la même PR.
      *
-     * @param commented empreintes déjà commentées sur la PR
-     * @param open empreintes des problèmes confirmés ou à vérifier
+     * @param commented alertes déjà commentées sur la PR
+     * @param open problèmes confirmés ou à vérifier
      */
-    public record PreviousReview(long id, String conclusion, Set<String> commented, Set<String> open) {}
+    public record PreviousReview(long id, String conclusion, List<Mark> commented, List<Mark> open) {}
 
-    /** Check à recalculer ; {@code token} distingue cette demande d'une plus récente. */
-    public record CheckRefresh(long reviewId, UUID token, int attempts) {}
+    /**
+     * Où en est une PR sur un commit.
+     *
+     * @param lastReview dernière revue publiée, y compris « quota atteint »
+     * @param verdictReview dernière revue publiée qui porte un verdict (analyse faite, ou impossible)
+     * @param lost analyse abandonnée sans que personne n'ait pu l'enregistrer
+     */
+    public record Standing(int pr, Long lastReview, Long verdictReview, boolean lost) {}
 
-    /** Faits nécessaires pour recalculer la conclusion d'une revue publiée. */
-    public record ReviewFacts(long installationId, String repo, int pr, String sha, int failedScanners,
-            RepoConfig.Blocking blocking, Lang lang, int dismissed, List<CheckDecision.Alert> alerts) {}
+    /** Alerte écartée, telle qu'on l'annonce sur la PR. */
+    public record DismissedAlert(String path, Integer line, HumanException exception) {}
+
+    /**
+     * Faits nécessaires pour calculer la conclusion d'une revue publiée.
+     *
+     * @param note revue sans agent : raison des alertes brutes ; analyse impossible ou quota : texte du check
+     */
+    public record ReviewFacts(long reviewId, String statut, String conclusion, String note, int failedScanners,
+            RepoConfig.Blocking blocking, Lang lang, List<DismissedAlert> dismissed, List<CheckDecision.Alert> alerts) {}
 
     public long startReview(long githubInstallationId, String repoFullName, int pr, String sha) {
         long installation = jdbc.sql("""
@@ -80,7 +106,7 @@ public class ReviewStore {
                     .params(reviewId, f.tool(), f.ruleId(), f.path(), f.line(), f.severity(), f.message(),
                             hashes.get(i), f.lastLine(), contextHashes.get(i))
                     .query(Long.class).single();
-            stored.add(new StoredFinding(id, f, hashes.get(i)));
+            stored.add(new StoredFinding(id, f, hashes.get(i), contextHashes.get(i)));
         }
         return stored;
     }
@@ -104,14 +130,15 @@ public class ReviewStore {
     }
 
     /**
-     * Une revue a déjà été publiée pour ce commit : un nouvel essai ne doit pas la republier.
+     * Une revue a déjà été publiée pour ce commit : un nouvel essai ne doit pas la republier. Une analyse abandonnée
+     * n'en est pas une.
      *
      * @param since ne compter que les revues commencées depuis cette date (analyse redemandée) ; {@code null} : toutes
      */
     public boolean alreadyPublished(String repoFullName, int pr, String sha, OffsetDateTime since) {
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM review r JOIN repository p ON p.id = r.repository_id
-                    WHERE p.nom_complet = ? AND r.pr_numero = ? AND r.commit_sha = ? AND r.publiee
+                    WHERE p.nom_complet = ? AND r.pr_numero = ? AND r.commit_sha = ? AND r.publiee AND r.statut <> 'ECHEC'
                       AND (?::timestamptz IS NULL OR r.debut >= ?))""")
                 .params(repoFullName, pr, sha, since, since).query(Boolean.class).single();
     }
@@ -123,33 +150,46 @@ public class ReviewStore {
     // --- D'une revue à la suivante ------------------------------------------------------------------
 
     public Optional<PreviousReview> previousReview(String repoFullName, int pr, long currentReviewId) {
+        // Une revue sans agent (note) ne commente aucune ligne : la prendre comme référence ferait tout répéter.
         return jdbc.sql("""
-                SELECT r.id, r.conclusion,
-                       coalesce(array_agg(f.extrait_hash) FILTER (WHERE f.commentee), '{}') AS commentees,
-                       coalesce(array_agg(f.extrait_hash)
-                                FILTER (WHERE v.decision IN ('VRAI_PROBLEME', 'A_VERIFIER')), '{}') AS ouvertes
-                FROM review r JOIN repository p ON p.id = r.repository_id
-                LEFT JOIN finding f ON f.review_id = r.id LEFT JOIN verdict v ON v.finding_id = f.id
+                SELECT r.id, r.conclusion FROM review r JOIN repository p ON p.id = r.repository_id
                 WHERE p.nom_complet = ? AND r.pr_numero = ? AND r.id < ? AND r.publiee AND r.statut = 'TERMINEE'
-                GROUP BY r.id ORDER BY r.id DESC LIMIT 1""")
+                  AND r.note IS NULL
+                ORDER BY r.id DESC LIMIT 1""")
                 .params(repoFullName, pr, currentReviewId)
-                .query((rs, i) -> new PreviousReview(rs.getLong("id"), rs.getString("conclusion"),
-                        strings(rs, "commentees"), strings(rs, "ouvertes"))).optional();
+                .query((rs, i) -> new PreviousReview(rs.getLong("id"), rs.getString("conclusion"), new ArrayList<>(),
+                        new ArrayList<>())).optional().map(this::withMarks);
     }
 
-    private static Set<String> strings(ResultSet rs, String column) throws SQLException {
-        Set<String> out = new HashSet<>();
-        for (String s : (String[]) rs.getArray(column).getArray()) {
-            if (s != null) {
-                out.add(s);
-            }
-        }
-        return out;
+    private PreviousReview withMarks(PreviousReview previous) {
+        jdbc.sql("""
+                SELECT f.extrait_hash, f.contexte_hash, f.commentee,
+                       coalesce(v.decision IN ('VRAI_PROBLEME', 'A_VERIFIER'), false) AS ouverte
+                FROM finding f LEFT JOIN verdict v ON v.finding_id = f.id
+                WHERE f.review_id = ? AND f.extrait_hash IS NOT NULL ORDER BY f.id""").param(previous.id())
+                .query((rs, i) -> {
+                    Mark mark = new Mark(rs.getString(1), rs.getString(2));
+                    if (rs.getBoolean("commentee")) {
+                        previous.commented().add(mark);
+                    }
+                    if (rs.getBoolean("ouverte")) {
+                        previous.open().add(mark);
+                    }
+                    return mark;
+                }).list();
+        return previous;
     }
 
     public void markCommented(List<Long> findingIds) {
         if (!findingIds.isEmpty()) {
             jdbc.sql("UPDATE finding SET commentee = true WHERE id IN (:ids)").param("ids", findingIds).update();
+        }
+    }
+
+    /** Alertes écartées avant le triage : rétablies plus tard, elles n'ont aucun verdict. */
+    public void markDismissed(List<Long> findingIds) {
+        if (!findingIds.isEmpty()) {
+            jdbc.sql("UPDATE finding SET ecartee = true WHERE id IN (:ids)").param("ids", findingIds).update();
         }
     }
 
@@ -168,77 +208,88 @@ public class ReviewStore {
         return out;
     }
 
-    /** Enregistre la conclusion publiée, et de quoi la recalculer. */
-    public void recordConclusion(long reviewId, String title, boolean blocking, long failedScanners,
-            RepoConfig.Blocking policy, Lang lang) {
-        jdbc.sql("UPDATE review SET conclusion = ?, bloquante = ?, scanners_en_echec = ?, blocage = ?, "
-                        + "langue = ? WHERE id = ?")
-                .params(title, blocking, failedScanners, policy.name(), lang.name(), reviewId).update();
+    /**
+     * La revue est visible sur la PR : on l'enregistre avec de quoi calculer la conclusion du check, que
+     * {@link CheckSettler} publiera ensuite.
+     */
+    public void recordPublished(long reviewId, String title, boolean blocking, long failedScanners,
+            RepoConfig.Blocking policy, Lang lang, String note) {
+        jdbc.sql("UPDATE review SET publiee = true, conclusion = ?, bloquante = ?, scanners_en_echec = ?, blocage = ?, "
+                        + "langue = ?, note = ? WHERE id = ?")
+                .params(title, blocking, failedScanners, policy.name(), lang.name(), note, reviewId).update();
+    }
+
+    /** Conclusion acceptée par GitHub, pour la revue d'une PR de ce commit. */
+    public void recordCheck(long reviewId, String conclusion, boolean blocking, String githubConclusion) {
+        jdbc.sql("UPDATE review SET conclusion = ?, bloquante = ?, check_publie = ? WHERE id = ?")
+                .params(conclusion, blocking, githubConclusion, reviewId).update();
+    }
+
+    public void recordCheck(long reviewId, String githubConclusion) {
+        jdbc.sql("UPDATE review SET check_publie = ? WHERE id = ?").params(githubConclusion, reviewId).update();
     }
 
     /**
-     * Demande le recalcul du check des PR (activité de moins de 30 jours) dont la dernière revue contient cette
-     * alerte. Le worker s'en charge : l'API n'a pas la clé de la GitHub App.
+     * Les PR dont ce commit est le dernier, avec la revue qui fait foi pour chacune. Une PR passée à un autre commit
+     * n'a plus rien à dire sur celui-ci.
      */
-    public int requestCheckRefresh(long repositoryId, String contextHash) {
+    public List<Standing> standings(String repoFullName, String sha) {
         return jdbc.sql("""
-                INSERT INTO check_refresh (review_id)
-                SELECT last.id FROM (
-                    SELECT DISTINCT ON (r.pr_numero) r.id FROM review r
-                    WHERE r.repository_id = :repo AND r.publiee AND r.statut = 'TERMINEE'
-                      AND r.debut > now() - interval '30 days'
-                    ORDER BY r.pr_numero, r.id DESC) last
-                WHERE EXISTS (SELECT 1 FROM finding f WHERE f.review_id = last.id AND f.contexte_hash = :hash)
-                ON CONFLICT (review_id) DO UPDATE SET jeton = gen_random_uuid(), run_after = now(), tentatives = 0""")
-                .param("repo", repositoryId).param("hash", contextHash).update();
+                WITH rev AS (
+                    SELECT r.id, r.pr_numero, r.commit_sha, r.debut, r.statut FROM review r
+                    JOIN repository p ON p.id = r.repository_id WHERE p.nom_complet = :repo AND r.publiee
+                ), pr AS (
+                    SELECT pr_number AS n FROM scan_job WHERE repo_full_name = :repo AND head_sha = :sha
+                    UNION SELECT pr_numero FROM rev WHERE commit_sha = :sha
+                )
+                SELECT pr.n, last.id AS derniere,
+                       (SELECT max(id) FROM rev WHERE pr_numero = pr.n AND commit_sha = :sha AND statut <> 'IGNOREE') AS verdict,
+                       coalesce(j.status = 'dead' AND (last.id IS NULL OR last.debut < j.received_at), false) AS perdue
+                FROM pr
+                LEFT JOIN scan_job j ON j.repo_full_name = :repo AND j.pr_number = pr.n AND j.head_sha = :sha
+                LEFT JOIN LATERAL (SELECT id, debut FROM rev WHERE pr_numero = pr.n AND commit_sha = :sha
+                                   ORDER BY id DESC LIMIT 1) last ON true
+                WHERE (last.id IS NOT NULL OR j.status = 'dead')
+                  AND NOT EXISTS (SELECT 1 FROM scan_job n WHERE n.repo_full_name = :repo AND n.pr_number = pr.n
+                                  AND n.head_sha <> :sha AND n.generation > coalesce(j.generation, 0))
+                  AND (j.id IS NOT NULL OR last.id = (SELECT max(id) FROM rev WHERE pr_numero = pr.n))
+                ORDER BY pr.n""").param("repo", repoFullName).param("sha", sha)
+                .query((rs, i) -> new Standing(rs.getInt("n"), (Long) rs.getObject("derniere"),
+                        (Long) rs.getObject("verdict"), rs.getBoolean("perdue"))).list();
     }
 
-    /** Réserve une demande ; en cas d'échec elle redevient visible après un délai croissant. */
-    public Optional<CheckRefresh> claimCheckRefresh() {
-        return jdbc.sql("""
-                UPDATE check_refresh SET tentatives = tentatives + 1,
-                       run_after = now() + make_interval(secs => 30 * power(2, tentatives))
-                WHERE review_id = (SELECT review_id FROM check_refresh WHERE run_after <= now()
-                                   ORDER BY run_after LIMIT 1 FOR UPDATE SKIP LOCKED)
-                RETURNING review_id, jeton, tentatives""")
-                .query((rs, i) -> new CheckRefresh(rs.getLong(1), rs.getObject(2, UUID.class), rs.getInt(3)))
-                .optional();
-    }
-
-    /** Sans effet si une demande plus récente est arrivée entre-temps (jeton différent). */
-    public void finishCheckRefresh(CheckRefresh r) {
-        jdbc.sql("DELETE FROM check_refresh WHERE review_id = ? AND jeton = ?").params(r.reviewId(), r.token()).update();
-    }
-
-    public Optional<ReviewFacts> reviewFacts(long reviewId) {
+    public ReviewFacts reviewFacts(long reviewId) {
         List<CheckDecision.Alert> alerts = new ArrayList<>();
-        int[] dismissed = {0};
-        jdbc.sql("SELECT f.gravite_outil, v.decision, v.gravite, x.id IS NOT NULL AS ecartee "
+        List<DismissedAlert> dismissed = new ArrayList<>();
+        jdbc.sql("SELECT f.gravite_outil, f.fichier, f.ligne, f.ecartee, v.decision, v.gravite, x.id IS NOT NULL AS exclue, "
+                        + "x.motif, x.auteur_login "
                         + "FROM finding f JOIN review r ON r.id = f.review_id LEFT JOIN verdict v ON v.finding_id = f.id "
                         + "LEFT JOIN alerte_exception x ON x.repository_id = r.repository_id "
-                        + "AND x.contexte_hash = f.contexte_hash AND " + ACTIVE_EXCEPTION + " WHERE r.id = ?")
+                        + "AND x.contexte_hash = f.contexte_hash AND " + ACTIVE_EXCEPTION + " WHERE r.id = ? ORDER BY f.id")
                 .param(reviewId).query((rs, i) -> {
-                    if (rs.getBoolean("ecartee")) {
-                        return dismissed[0]++;
+                    if (rs.getBoolean("exclue")) {
+                        return dismissed.add(new DismissedAlert(rs.getString("fichier"), (Integer) rs.getObject("ligne"),
+                                new HumanException(rs.getString("motif"), rs.getString("auteur_login"))));
                     }
                     String decision = rs.getString("decision");
                     return alerts.add(new CheckDecision.Alert(rs.getString("gravite_outil"),
                             decision == null ? null : Verdict.Decision.valueOf(decision),
-                            decision == null ? null : Verdict.Gravite.valueOf(rs.getString("gravite"))));
+                            decision == null ? null : Verdict.Gravite.valueOf(rs.getString("gravite")),
+                            rs.getBoolean("ecartee")));
                 }).list();
-        return jdbc.sql("""
-                SELECT i.github_installation_id, p.nom_complet, r.pr_numero, r.commit_sha, r.scanners_en_echec, r.blocage,
-                       r.langue
-                FROM review r JOIN repository p ON p.id = r.repository_id JOIN installation i ON i.id = p.installation_id
-                WHERE r.id = ? AND r.publiee""").param(reviewId)
-                .query((rs, i) -> new ReviewFacts(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4),
-                        rs.getInt(5), RepoConfig.Blocking.valueOf(rs.getString(6)), Lang.valueOf(rs.getString(7)), dismissed[0], alerts)).optional();
+        return jdbc.sql("SELECT id, statut, conclusion, note, scanners_en_echec, blocage, langue FROM review WHERE id = ?")
+                .param(reviewId)
+                .query((rs, i) -> new ReviewFacts(rs.getLong("id"), rs.getString("statut"), rs.getString("conclusion"),
+                        rs.getString("note"), rs.getInt("scanners_en_echec"),
+                        RepoConfig.Blocking.valueOf(rs.getString("blocage")), Lang.valueOf(rs.getString("langue")),
+                        dismissed, alerts)).single();
     }
 
-    /** Revues restées EN_COURS au-delà du bail (worker arrêté) : passées en ECHEC. */
+    /** Revues restées EN_COURS au-delà du bail (worker arrêté) : en échec, sauf si elles étaient déjà publiées. */
     public int reapStale(java.time.Duration lease) {
         return jdbc.sql("""
-                UPDATE review SET statut = 'ECHEC', fin = now(), erreur = coalesce(erreur, 'revue interrompue')
+                UPDATE review SET statut = CASE WHEN publiee THEN 'TERMINEE' ELSE 'ECHEC' END, fin = now(),
+                       erreur = coalesce(erreur, 'revue interrompue')
                 WHERE statut = 'EN_COURS' AND debut < now() - make_interval(secs => ?)""")
                 .param((double) lease.toSeconds()).update();
     }

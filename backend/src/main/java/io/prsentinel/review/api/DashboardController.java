@@ -49,9 +49,13 @@ public class DashboardController {
         this.evalReport = Path.of(evalReport);
     }
 
+    /**
+     * @param bloquante verdict de cette PR seule
+     * @param check conclusion acceptée par GitHub (commune à toutes les PR du commit), ou {@code null}
+     */
     public record ReviewSummary(long id, String depot, int pr, String commit, String statut, OffsetDateTime debut,
             Double dureeS, BigDecimal coutUsd, long tokens, boolean bloquante, int alertes, int vraisProblemes,
-            int aVerifier, int fauxPositifs, String graviteMax, int ecarteesHumain) {}
+            int aVerifier, int fauxPositifs, String graviteMax, int ecarteesHumain, String check) {}
 
     public record VerdictView(String decision, String gravite, String explication, String correctif,
             BigDecimal confiance, String modele) {}
@@ -77,7 +81,7 @@ public class DashboardController {
     private static final String SUMMARY_SQL = """
             SELECT r.id, p.nom_complet AS depot, r.pr_numero, r.commit_sha, r.statut, r.debut,
                    extract(epoch FROM r.fin - r.debut) AS duree, r.cout_usd, r.tokens_entree + r.tokens_sortie AS tokens,
-                   r.bloquante,
+                   r.bloquante, r.check_publie,
                    count(f.id) AS alertes,
                    count(v.id) FILTER (WHERE v.decision = 'VRAI_PROBLEME' AND x.id IS NULL) AS vrais,
                    count(v.id) FILTER (WHERE v.decision = 'A_VERIFIER' AND x.id IS NULL) AS a_verifier,
@@ -103,7 +107,7 @@ public class DashboardController {
                 rs.getString("commit_sha"), rs.getString("statut"), rs.getObject("debut", OffsetDateTime.class),
                 rs.wasNull() ? null : duree, rs.getBigDecimal("cout_usd"), rs.getLong("tokens"), rs.getBoolean("bloquante"),
                 rs.getInt("alertes"), rs.getInt("vrais"), rs.getInt("a_verifier"), rs.getInt("faux"),
-                rs.getString("gravite_max"), rs.getInt("ecartees_humain"));
+                rs.getString("gravite_max"), rs.getInt("ecartees_humain"), rs.getString("check_publie"));
     }
 
     /** Filtres de la liste des revues : recherche (dépôt ou numéro de PR), gravité, période (dates UTC incluses). */
@@ -297,7 +301,8 @@ public class DashboardController {
                 SELECT r.conclusion,
                        EXISTS (SELECT 1 FROM scan_job j WHERE j.repo_full_name = :depot AND j.pr_number = :pr
                                AND j.status IN ('queued', 'running')) AS en_cours,
-                       EXISTS (SELECT 1 FROM check_refresh c WHERE c.review_id = r.id) AS check_en_attente,
+                       EXISTS (SELECT 1 FROM check_a_conclure c WHERE c.depot = :depot AND c.commit_sha = r.commit_sha)
+                         AS check_en_attente,
                        (SELECT max(n.id) FROM review n WHERE n.repository_id = r.repository_id AND n.pr_numero = r.pr_numero
                           AND n.id > r.id AND n.publiee) AS plus_recente
                 FROM review r WHERE r.id = :id""").param("depot", s.depot()).param("pr", s.pr()).param("id", id)

@@ -60,7 +60,8 @@ Depuis la console, avec le droit d'écriture sur le dépôt GitHub (relevé à l
 positif, code de test, risque accepté) et une justification obligatoire. Le worker recalcule aussitôt le check,
 sans refaire l'analyse ni rappeler le modèle. La décision porte sur ce code précis : elle tombe si la ligne ou ses
 voisines changent, et un risque accepté expire au bout de 90 jours. Tout est tracé dans le journal d'activité et
-listé dans la page « Exceptions », où une alerte peut être rétablie. Un secret peut être écarté un par un avec une
+listé dans la page « Exceptions », où une alerte peut être rétablie. Le check de la PR nomme chaque alerte écartée, le
+motif et la personne, et signale quand c'est l'auteur de la PR lui-même. Un secret peut être écarté un par un avec une
 justification, jamais par dossier.
 
 | Revues | Détail d'une PR | Métriques |
@@ -113,6 +114,11 @@ justification, jamais par dossier.
   n'introduit ni URL, ni exécution de commande, ni import, ni secret ; il est signalé comme généré par l'IA.
 - **Publication idempotente** : une revue déjà publiée pour un commit n'est jamais republiée ; un worker
   dont le bail a été repris ne publie rien.
+- **Un seul responsable du check** : `CheckSettler` est le seul code qui conclut un check, d'après l'état de la base au
+  moment de publier. Tout commit dont l'analyse commence est inscrit dans `check_a_conclure` et n'en sort que lorsque
+  GitHub a accepté la conclusion : ni un worker arrêté, ni une limite de débit, ni un push ne laissent un check « en
+  cours ». Un check GitHub appartient à un commit : si plusieurs PR ouvertes le partagent, le résultat le plus strict
+  l'emporte.
 - **Exceptions** : écarter une alerte exige le droit d'écriture sur le dépôt, vérifié côté serveur ; l'API n'a pas
   la clé de la GitHub App, elle dépose une demande que le worker exécute.
 - **Délais bornés** : appels au modèle (90 s), SMTP (5 à 10 s) et GitHub ont tous un délai maximal ; la sonde
@@ -205,7 +211,8 @@ Référence sans agent (`eval/report-scanners-seuls.json`, règles Java locales 
    ```
 3. **Railway** (API, worker et PostgreSQL) : `railway.json` construit `docker/Dockerfile` ; deux services
    depuis la même image (`SENTINEL_WORKER_ENABLED=false` pour l'API, `true` pour le worker), variables
-   de `.env.example`.
+   de `.env.example`. L'ordre de déploiement est libre : une analyse que l'ancien worker aurait close sans la faire
+   est reprise au démarrage du nouveau.
 4. **Vercel** (front) : répertoire `frontend/`, `vercel.json` fourni ; définir
    `SENTINEL_DASHBOARD_ALLOWED_ORIGINS` côté API avec l'URL Vercel. L'API doit être servie en HTTPS (CSP).
 5. **Connexion GitHub** (comptes utilisateurs) : dans la GitHub App, onglet « General », générer un
