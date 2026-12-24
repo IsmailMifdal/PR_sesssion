@@ -16,6 +16,8 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/legal.page').then((m) => m.LegalPage) },
   { path: 'statut', title: 'Statut · PR Sentinel',
     loadComponent: () => import('./pages/status.page').then((m) => m.StatusPage) },
+  { path: 'exemple', title: 'Exemple de revue · PR Sentinel',
+    loadComponent: () => import('./pages/example.page').then((m) => m.ExamplePage) },
   { path: 'connexion', title: 'Connexion · PR Sentinel',
     loadComponent: () => import('./pages/login.page').then((m) => m.LoginPage) },
   { path: 'auth/callback', title: 'Connexion · PR Sentinel',

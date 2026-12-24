@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const root = new URL('../src/app', import.meta.url).pathname;
 const en = JSON.parse(readFileSync(join(root, 'i18n/en.json'), 'utf8'));
 // Documents légaux : rédigés en droit français, volontairement non traduits.
-const SKIP = /\.spec\.ts$|legal(\.page)?\.ts$|i18n\/i18n\.ts$|pages\/demo\.ts$/;
+const SKIP = /\.spec\.ts$|legal(\.page)?\.ts$|i18n\/i18n\.ts$/;
 const STR = String.raw`(?:'((?:[^'\\\n]|\\.)+)'|"((?:[^"\\\n]|\\.)+)")`;
 const missing = new Map();
 const used = new Set();

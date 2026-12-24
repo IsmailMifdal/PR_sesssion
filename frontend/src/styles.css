@@ -97,7 +97,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
 .page-head p { color: var(--text-2); margin-top: .25rem; }
 .grid { display: grid; gap: 1rem; }
 .grid.tiles { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-.grid.two { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 .muted { color: var(--muted); }
 .text-2 { color: var(--text-2); }
 

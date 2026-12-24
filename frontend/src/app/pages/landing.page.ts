@@ -44,7 +44,7 @@ import { Logo } from '../ui/logo';
           <a class="btn primary lg" [routerLink]="session.connected() ? '/console' : '/connexion'">
             {{ 'Essayer sur un dépôt' | t }} <app-icon name="arrowRight" />
           </a>
-          <a class="btn lg" href="#resultats">{{ 'Voir les résultats mesurés' | t }}</a>
+          <a class="btn lg" routerLink="/exemple">{{ 'Voir une revue d’exemple' | t }}</a>
         </div>
         <ul class="proof">
           <li><app-icon name="check" [size]="16" /> {{ 'GitHub App, installation en 2 minutes' | t }}</li>
@@ -105,7 +105,8 @@ import { Logo } from '../ui/logo';
       <figure class="shot">
         <img [src]="shot" width="1280" height="800" loading="lazy" decoding="async"
              [alt]="'Console PR Sentinel : revue d’une pull request avec une injection SQL critique, son correctif et la jauge de confiance' | t" />
-        <figcaption class="muted small">{{ "Capture de la console, avec des données d'exemple." | t }}</figcaption>
+        <figcaption class="muted small">{{ "Capture de la console, avec des données d'exemple." | t }}
+          <a routerLink="/exemple">{{ 'Ouvrir cet exemple' | t }}</a></figcaption>
       </figure>
     </section>
 

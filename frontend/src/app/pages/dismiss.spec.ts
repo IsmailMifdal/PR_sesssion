@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { ReviewDetail } from '../models';
 import { SessionService } from '../session.service';
+import { ExamplePage } from './example.page';
 import { ExceptionsPage } from './exceptions.page';
 import { ReviewDetailPage } from './review-detail.page';
 
@@ -105,6 +106,16 @@ describe('Écarter une alerte', () => {
     el.querySelector('app-dismiss-form form')!.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     expect(el.querySelector('.banner')).toBeNull();
+    http.verify();
+  });
+
+  it('montre l’exemple public sans compte ni appel à l’API', async () => {
+    TestBed.inject(SessionService).disconnect();
+    const fixture = TestBed.createComponent(ExamplePage);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('article.finding').length).toBe(4);
+    expect(el.querySelector('a[href^="/console"]')).toBeNull();
     http.verify();
   });
 

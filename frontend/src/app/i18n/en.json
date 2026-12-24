@@ -134,7 +134,6 @@
   "Suivantes": "Next",
   "pr-sentinel-revues.csv": "pr-sentinel-reviews.csv",
   "Export impossible pour le moment. Réessayez.": "Export unavailable right now. Try again.",
-  "Exemple de revue, avec des données fictives : voici ce que PR Sentinel publie sur une pull request.": "Sample review with made-up data: this is what PR Sentinel posts on a pull request.",
   "Revue introuvable.": "Review not found.",
   "Check en échec": "Check failed",
   "Check réussi": "Check passed",
@@ -540,7 +539,6 @@
   "Sans le bruit.": "Without the noise.",
   "PR Sentinel lance Semgrep, Gitleaks et Trivy sur chaque pull request, puis un agent lit le code pour écarter les fausses alertes. Il ne reste que les problèmes réels, commentés sur la bonne ligne, avec le correctif prêt à appliquer.": "PR Sentinel runs Semgrep, Gitleaks and Trivy on every pull request, then an agent reads the code to dismiss false alarms. What’s left are real problems, commented on the right line, with a fix ready to apply.",
   "Essayer sur un dépôt": "Try it on a repository",
-  "Voir les résultats mesurés": "See measured results",
   "GitHub App, installation en 2 minutes": "GitHub App, installed in 2 minutes",
   "Clone temporaire, effacé après l'analyse": "Temporary clone, deleted after the scan",
   "≈ 0,008 $ par PR": "≈ $0.008 per PR",
@@ -658,5 +656,15 @@
   "Conditions d'utilisation · PR Sentinel": "Terms of use · PR Sentinel",
   "Mentions légales · PR Sentinel": "Legal notice · PR Sentinel",
   "Langue des commentaires sur GitHub": "Language of the comments on GitHub",
-  "« langue » doit valoir fr ou en": "“langue” must be fr or en"
+  "« langue » doit valoir fr ou en": "“langue” must be fr or en",
+  "Exemple de revue, avec des données fictives : voici ce que PR Sentinel publie sur une pull request. Essayez d’écarter une alerte : rien n’est envoyé.": "Sample review with made-up data: this is what PR Sentinel publishes on a pull request. Try dismissing an alert: nothing is sent.",
+  "Exemple de revue · PR Sentinel": "Sample review · PR Sentinel",
+  "Voir une revue d’exemple": "Explore a sample review",
+  "Ouvrir cet exemple": "Open this sample",
+  "PR Sentinel, accueil": "PR Sentinel, home",
+  "exemple/boutique": "example/shop",
+  "Le paramètre « email » vient de la requête HTTP et est concaténé dans la requête SQL : un attaquant peut lire ou modifier toute la table users.": "The “email” parameter comes from the HTTP request and is concatenated into the SQL query: an attacker can read or change the whole users table.",
+  "Clé d'API de paiement en clair dans la configuration versionnée : à révoquer, puis à lire depuis une variable d'environnement.": "Payment API key in plain text in versioned configuration: revoke it, then read it from an environment variable.",
+  "MD5 sert ici de clé de cache pour des images publiques : aucun usage cryptographique, pas de risque.": "MD5 is used here as a cache key for public images: no cryptographic use, no risk.",
+  "Valeur factice des tests (« test_key_000… »), jamais acceptée par un service réel. Confirmé par le modèle fort.": "Dummy value used in tests (“test_key_000…”), never accepted by a real service. Confirmed by the stronger model."
 }

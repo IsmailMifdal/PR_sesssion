@@ -27,10 +27,12 @@ const DECISION: Record<string, { label: string; cls: string }> = {
   imports: [TPipe, RouterLink, DecimalPipe, PercentPipe, DatePipe, GraviteBadge, Icon, DismissForm],
   template: `
     <div class="page">
-      <a routerLink="/console/revues" class="back"><app-icon name="arrowLeft" [size]="16" /> {{ 'Revues' | t }}</a>
+      @if (!standalone()) {
+        <a routerLink="/console/revues" class="back"><app-icon name="arrowLeft" [size]="16" /> {{ 'Revues' | t }}</a>
+      }
 
       @if (demo()) {
-        <div class="demo-note" role="note"><app-icon name="spark" [size]="16" /> {{ 'Exemple de revue, avec des données fictives : voici ce que PR Sentinel publie sur une pull request.' | t }}</div>
+        <div class="demo-note" role="note"><app-icon name="spark" [size]="16" /> {{ 'Exemple de revue, avec des données fictives : voici ce que PR Sentinel publie sur une pull request. Essayez d’écarter une alerte : rien n’est envoyé.' | t }}</div>
       }
       @if (failed()) {
         <div class="card empty error" role="alert">{{ 'Revue introuvable.' | t }}</div>
@@ -63,7 +65,7 @@ const DECISION: Record<string, { label: string; cls: string }> = {
         }
         @if (d.revue.bloquante && !d.checkEnAttente) {
           <div class="banner" role="status"><app-icon name="alert" />
-            <div><strong>{{ (d.conclusion ?? 'Faille critique détectée') | t }}</strong>
+            <div><strong>{{ (d.conclusion ?? 'Check en échec') | t }}</strong>
               <p>{{ (d.peutAgir ? 'La fusion est bloquée. Corrigez le code, ou écartez l’alerte si l’agent se trompe.'
                     : 'La fusion est bloquée tant que le code n’est pas corrigé, ou qu’une personne ayant le droit d’écriture n’a pas écarté l’alerte.') | t }}</p></div></div>
         }
@@ -254,6 +256,8 @@ const DECISION: Record<string, { label: string; cls: string }> = {
 export class ReviewDetailPage {
   private readonly session = inject(SessionService);
   readonly id = input.required<string>();
+  /** Affichée hors de la console (exemple public) : pas de lien vers la liste des revues. */
+  readonly standalone = input(false);
   protected readonly filters = [
     { value: 'TOUT', label: 'Toutes' },
     { value: 'CRITIQUE', label: 'Critiques' },
