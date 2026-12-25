@@ -18,6 +18,17 @@ spring:
         options:
           model: ${sentinel.agent.model}
           temperature: 0.0
+  # Appels HTTP du client IA : sans délai, un fournisseur qui ne répond plus figerait l'unique worker.
+  http:
+    client:
+      connect-timeout: 10s
+      read-timeout: 90s
+  # SMTP (secours de Brevo) : par défaut Jakarta Mail attend indéfiniment un port filtré par l'hébergeur.
+  mail:
+    properties:
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 10000
+      "[mail.smtp.writetimeout]": 10000
   threads:
     virtual:
       enabled: true
@@ -36,6 +47,11 @@ management:
   endpoint:
     health:
       show-details: never
+  health:
+    # L'e-mail est un canal facultatif : une panne (ou un port SMTP filtré) ne doit pas faire échouer, ni
+    # bloquer, la sonde que l'hébergeur utilise pour décider si le service est en vie.
+    mail:
+      enabled: false
 
 sentinel:
   webhook:

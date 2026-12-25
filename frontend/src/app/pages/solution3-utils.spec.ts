@@ -15,6 +15,9 @@ describe('réglages du dépôt', () => {
     expect(buildYaml(['test/**', 'a "b"/**'], 'fr')).toContain('ignorer:\n  - "test/**"\n  - "a \\"b\\"/**"\n');
     expect(buildYaml([], 'en')).toContain('ignorer: []');
     expect(buildYaml([], 'en')).toContain('# PR Sentinel settings');
+    expect(buildYaml(['a/**'], 'fr', 'jamais')).toContain('\nbloquer: jamais\nignorer:\n');
+    expect(buildYaml(['a/**'], 'fr', 'critique')).not.toContain('bloquer');
+    expect(buildYaml([], 'en', 'haute', 'en')).toContain('\nbloquer: haute\nlangue: en\nignorer: []'); // réglage par défaut : rien à écrire
   });
 });
 

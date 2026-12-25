@@ -18,12 +18,22 @@ export const LANGS: readonly { code: Lang; label: string }[] = [
   { code: 'en', label: 'English' },
 ];
 
-export function storedLang(storage: Pick<Storage, 'getItem'> | null = safeLocalStorage()): Lang {
+/**
+ * Choix enregistré, sinon langue du navigateur : français dès qu'il figure parmi les langues acceptées (beaucoup de
+ * développeurs francophones ont un navigateur en anglais), anglais sinon.
+ */
+export function storedLang(
+  storage: Pick<Storage, 'getItem'> | null = safeLocalStorage(),
+  accepted: readonly string[] = typeof navigator === 'undefined' ? [] : navigator.languages,
+): Lang {
+  let stored: string | null = null;
   try {
-    return storage?.getItem(LANG_KEY) === 'en' ? 'en' : 'fr';
+    stored = storage?.getItem(LANG_KEY) ?? null;
   } catch {
-    return 'fr';
+    /* stockage bloqué : on se fie au navigateur */
   }
+  if (stored === 'fr' || stored === 'en') return stored;
+  return accepted.length === 0 || accepted.some((l) => l.toLowerCase().startsWith('fr')) ? 'fr' : 'en';
 }
 
 export const LANG: Lang = storedLang();

@@ -152,8 +152,22 @@ class JobQueueTest extends PostgresTestBase {
         ScanJob j = queue.claim(LEASE).orElseThrow();
         expireLease(j.id());
         assertThat(queue.claim(LEASE)).isEmpty();
-        assertThat(queue.reapExpired()).isEqualTo(1);
+        assertThat(queue.reapExpired()).hasSize(1);
         assertThat(status(j.id())).isEqualTo("dead");
+    }
+
+    /** « Re-run » pendant que la dernière tentative est perdue : la demande ne doit pas mourir avec elle. */
+    @Test
+    void reapKeepsARerunRequestedDuringTheLastAttempt() {
+        queue.enqueue(job("d-1", SHA_A), 1);
+        ScanJob j = queue.claim(LEASE).orElseThrow();
+        expireLease(j.id());
+        assertThat(queue.rerun(j.repoFullName(), SHA_A, null)).isEqualTo(1);
+        assertThat(queue.reapExpired()).isEmpty();
+        ScanJob again = queue.claim(LEASE).orElseThrow();
+        assertThat(again.id()).isEqualTo(j.id());
+        assertThat(again.attempts()).isEqualTo(1);
+        assertThat(again.forced()).isTrue();
     }
 
     @Test

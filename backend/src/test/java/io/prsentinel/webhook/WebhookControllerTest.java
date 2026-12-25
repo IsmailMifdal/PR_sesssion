@@ -82,6 +82,24 @@ class WebhookControllerTest extends PostgresTestBase {
         assertThat(rows()).isEmpty();
     }
 
+    /** Une PR fermée ne doit plus bloquer une autre PR ouverte sur le même commit. */
+    @Test
+    void closingAPullRequestReopensTheQuestionForTheOthersOnThatCommit() throws Exception {
+        long installation = jdbc.sql("INSERT INTO installation (github_installation_id) VALUES (99) RETURNING id")
+                .query(Long.class).single();
+        long repo = jdbc.sql("INSERT INTO repository (installation_id, nom_complet) VALUES (?, 'acme/widgets') RETURNING id")
+                .param(installation).query(Long.class).single();
+        jdbc.sql("INSERT INTO review (repository_id, pr_numero, commit_sha, publiee) VALUES (?, 7, ?, true)")
+                .params(repo, SHA_A).update();
+        send(bytes(pullRequest("closed", SHA_A, 7)), "pull_request", "d-1")
+                .andExpect(jsonPath("$.status").value("ignored"));
+        send(bytes(pullRequest("closed", SHA_A, 8)), "pull_request", "d-2")
+                .andExpect(jsonPath("$.status").value("check"));
+        assertThat(jdbc.sql("SELECT depot || '@' || commit_sha FROM check_a_conclure").query(String.class).list())
+                .containsExactly("acme/widgets@" + SHA_A);
+        assertThat(rows()).isEmpty(); // aucune analyse
+    }
+
     @Test
     void redeliveryIsIdempotent() throws Exception {
         byte[] body = bytes(pullRequest());
@@ -115,5 +133,35 @@ class WebhookControllerTest extends PostgresTestBase {
     void readBoundedStopsAtLimit() throws Exception {
         assertThat(WebhookController.readBounded(new java.io.ByteArrayInputStream(new byte[11]), 10)).isNull();
         assertThat(WebhookController.readBounded(new java.io.ByteArrayInputStream(new byte[10]), 10)).hasSize(10);
+    }
+
+    @Test
+    void changingTheTargetBranchQueuesANewAnalysisOfTheSameCommit() throws Exception {
+        send(bytes(pullRequest()), "pull_request", "d-1");
+        jdbc.sql("UPDATE scan_job SET status = 'done'").update();
+        var edited = pullRequest("edited", SHA_A, 7);
+        send(bytes(edited), "pull_request", "d-2").andExpect(jsonPath("$.status").value("ignored")); // titre modifié
+        edited.putObject("changes").putObject("base").putObject("sha").put("from", "f".repeat(40));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) edited.path("pull_request").path("base")).put("sha", SHA_B);
+        send(bytes(edited), "pull_request", "d-3").andExpect(jsonPath("$.status").value("queued"));
+        assertThat(jdbc.sql("SELECT status || '/' || forcee || '/' || base_sha FROM scan_job").query(String.class).single())
+                .isEqualTo("queued/true/" + SHA_B);
+    }
+
+    @Test
+    void theRerunButtonOfOurCheckRequeuesTheCommit() throws Exception {
+        send(bytes(pullRequest()), "pull_request", "d-1");
+        jdbc.sql("UPDATE scan_job SET status = 'dead'").update();
+        var root = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("action", "rerequested");
+        root.putObject("repository").put("full_name", "acme/widgets");
+        root.putObject("check_run").put("name", "Autre outil").put("head_sha", SHA_A);
+        send(bytes(root), "check_run", "d-2").andExpect(jsonPath("$.status").value("ignored"));
+        root.putObject("check_run").put("name", "PR Sentinel").put("head_sha", SHA_A);
+        send(bytes(root.deepCopy().put("action", "completed")), "check_run", "d-3")
+                .andExpect(jsonPath("$.status").value("ignored"));
+        send(bytes(root), "check_run", "d-4").andExpect(jsonPath("$.status").value("queued"));
+        assertThat(rows()).containsExactly(SHA_A + ":queued");
+        root.putObject("check_run").put("name", "PR Sentinel").put("head_sha", "9".repeat(40));
+        send(bytes(root), "check_run", "d-5").andExpect(jsonPath("$.status").value("ignored"));
     }
 }

@@ -1,3 +1,4 @@
+import { CheckBadge } from '../ui/check-badge';
 import { TPipe, t } from '../i18n/i18n';
 import {
   ChangeDetectionStrategy,
@@ -36,7 +37,7 @@ export function isTyping(target: EventTarget | null): boolean {
 @Component({
   selector: 'app-reviews',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TPipe, RouterLink, DatePipe, DecimalPipe, GraviteBadge, Icon],
+  imports: [TPipe, RouterLink, DatePipe, DecimalPipe, GraviteBadge, CheckBadge, Icon],
   host: { '(document:keydown)': 'onKey($event)' },
   template: `
     <div class="page">
@@ -141,11 +142,7 @@ export function isTyping(target: EventTarget | null): boolean {
                     </td>
                     <td><app-gravite [value]="r.graviteMax" /></td>
                     <td>
-                      @if (r.bloquante) {
-                        <span class="status fail">{{ 'Bloquante' | t }}</span>
-                      } @else {
-                        <span class="status ok">{{ 'OK' | t }}</span>
-                      }
+                      <app-check [review]="r" [short]="true" />
                     </td>
                     <td class="num">{{ r.vraisProblemes }}</td>
                     <td class="num">{{ r.aVerifier }}</td>

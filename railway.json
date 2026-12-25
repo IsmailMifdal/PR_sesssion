@@ -6,6 +6,7 @@
     "watchPatterns": [
       "backend/**",
       "docker/**",
+      "eval/report-holdout-1.json",
       "railway.json"
     ]
   },

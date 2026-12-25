@@ -97,7 +97,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
 .page-head p { color: var(--text-2); margin-top: .25rem; }
 .grid { display: grid; gap: 1rem; }
 .grid.tiles { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-.grid.two { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 .muted { color: var(--muted); }
 .text-2 { color: var(--text-2); }
 
@@ -138,22 +138,25 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
 .sev.haute i { background: var(--serious); }
 .sev.moyenne i { background: var(--warning); }
 .sev.basse i { background: var(--neutral); }
-.status { width: fit-content; justify-self: start; display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; font-weight: 560; padding: .15rem .55rem; border-radius: 999px; }
+.status { white-space: nowrap; width: fit-content; justify-self: start; display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; font-weight: 560; padding: .15rem .55rem; border-radius: 999px; }
 .status.fail { background: var(--critical-soft); color: var(--text); }
 .status.fail::before { content: "⛔"; font-size: .75rem; }
 .status.ok { background: var(--good-soft); color: var(--text); }
 .status.ok::before { content: "✓"; color: var(--good); font-weight: 700; }
+.status.warn { background: var(--surface-sunken); color: var(--text); }
+.status.warn::before { content: "⚠"; }
+.status.none { background: var(--surface-sunken); color: var(--text-2); }
 
 /* --- Tableau --------------------------------------------------------------- */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th { text-align: left; font-weight: 560; color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .04em;
-  padding: .65rem 1.2rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
-td { padding: .8rem 1.2rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  padding: .65rem .8rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: .8rem .8rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr.link { cursor: pointer; }
 tbody tr.link:hover { background: var(--surface-sunken); }
-.num { text-align: right; font-variant-numeric: tabular-nums; }
+.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* --- Code ------------------------------------------------------------------ */
 pre.code { margin: 0; padding: .9rem 1rem; background: var(--surface-sunken); border: 1px solid var(--border);

@@ -12,7 +12,7 @@ import { DecimalPipe } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { SessionService } from '../session.service';
 import { RepoConfigPreview, RepoConfigRepo } from '../models';
-import { LANG, TPipe, t } from '../i18n/i18n';
+import { LANG, LANGS, Lang, TPipe, t } from '../i18n/i18n';
 import { Icon } from '../ui/icon';
 
 export const MAX_PATTERNS = 50;
@@ -61,8 +61,33 @@ export function parsePatterns(text: string): string[] {
   return out;
 }
 
+/** À partir de quand le check fait échouer la pull request. */
+export type Blocking = 'critique' | 'haute' | 'jamais';
+export const BLOCKING: readonly { value: Blocking; label: string; hint: string }[] = [
+  {
+    value: 'jamais',
+    label: 'Observer seulement',
+    hint: 'Les failles sont commentées, la fusion n’est jamais bloquée. Idéal pour commencer.',
+  },
+  {
+    value: 'critique',
+    label: 'Bloquer les failles critiques',
+    hint: 'Réglage par défaut. Bloque aussi quand une alerte grave n’a pas pu être vérifiée.',
+  },
+  {
+    value: 'haute',
+    label: 'Bloquer dès la gravité haute',
+    hint: 'Pour les dépôts sensibles : paiement, authentification, données personnelles.',
+  },
+];
+
 /** Contenu du fichier .prsentinel.yml ; chaînes entre guillemets doubles (JSON est du YAML valide). */
-export function buildYaml(patterns: string[], lang: 'fr' | 'en' = LANG): string {
+export function buildYaml(
+  patterns: string[],
+  lang: 'fr' | 'en' = LANG,
+  blocking: Blocking = 'critique',
+  reviews: Lang = 'fr',
+): string {
   const head =
     lang === 'en'
       ? [
@@ -75,8 +100,14 @@ export function buildYaml(patterns: string[], lang: 'fr' | 'en' = LANG): string 
           '# Lus sur la branche CIBLE de chaque pull request : une PR ne peut pas s’exclure elle-même.',
           '# Les secrets (Gitleaks) ne sont jamais exclus.',
         ];
-  if (patterns.length === 0) return [...head, 'ignorer: []', ''].join('\n');
-  return [...head, 'ignorer:', ...patterns.map((p) => `  - ${JSON.stringify(p)}`), ''].join('\n');
+  // Le réglage par défaut n'est pas écrit : le fichier ne contient que ce que l'équipe a choisi.
+  const level = blocking === 'critique' ? [] : [`bloquer: ${blocking}`];
+  if (reviews !== 'fr') level.push(`langue: ${reviews}`);
+  const ignored =
+    patterns.length === 0
+      ? ['ignorer: []']
+      : ['ignorer:', ...patterns.map((p) => `  - ${JSON.stringify(p)}`)];
+  return [...head, ...level, ...ignored, ''].join('\n');
 }
 
 /** Réglages du dépôt : génère le .prsentinel.yml et montre ce qu'il aurait exclu des revues passées. */
@@ -91,7 +122,7 @@ export function buildYaml(patterns: string[], lang: 'fr' | 'en' = LANG): string 
           <h1>{{ 'Réglages du dépôt' | t }}</h1>
           <p>
             {{
-              'Choisissez les dossiers à ne pas analyser, puis ajoutez le fichier .prsentinel.yml à la racine du dépôt.'
+              'Choisissez quand bloquer la fusion et quels dossiers ignorer, puis ajoutez le fichier .prsentinel.yml à la racine du dépôt.'
                 | t
             }}
           </p>
@@ -127,6 +158,33 @@ export function buildYaml(patterns: string[], lang: 'fr' | 'en' = LANG): string 
                   }
                 </select>
               </label>
+
+              <label class="field">
+                <span class="lbl">{{ 'Langue des commentaires sur GitHub' | t }}</span>
+                <select class="input" (change)="reviews.set(value($event) === 'en' ? 'en' : 'fr')">
+                  @for (l of langs; track l.code) {
+                    <option [value]="l.code" [selected]="reviews() === l.code">{{ l.label }}</option>
+                  }
+                </select>
+              </label>
+
+              <fieldset>
+                <legend class="lbl">{{ 'Que fait le check quand il trouve une faille ?' | t }}</legend>
+                @for (b of blockings; track b.value) {
+                  <label class="check">
+                    <input
+                      type="radio"
+                      name="blocking"
+                      [checked]="blocking() === b.value"
+                      (change)="blocking.set(b.value)"
+                    />
+                    <span>
+                      <strong>{{ b.label | t }}</strong>
+                      <span class="muted small">{{ b.hint | t }}</span>
+                    </span>
+                  </label>
+                }
+              </fieldset>
 
               <fieldset>
                 <legend class="lbl">{{ 'Dossiers courants à exclure' | t }}</legend>
@@ -321,6 +379,8 @@ export function buildYaml(patterns: string[], lang: 'fr' | 'en' = LANG): string 
       font-size: 0.82rem;
     }
     textarea {
+      height: auto;
+      padding: 0.55rem 0.8rem;
       resize: vertical;
     }
     .card-head {
@@ -399,6 +459,11 @@ export class RepoSettingsPage {
     () => `${this.session.apiUrl()}/api/repo-config`,
   );
   protected readonly depot = signal('');
+  /** Langue des commentaires publiés sur GitHub ; proposée d'après celle de la console. */
+  protected readonly reviews = signal<Lang>(LANG);
+  protected readonly langs = LANGS;
+  protected readonly blockings = BLOCKING;
+  protected readonly blocking = signal<Blocking>('critique');
   protected readonly chosen = signal(new Set<string>(['tests']));
   protected readonly custom = signal('');
   protected readonly copied = signal(false);
@@ -409,7 +474,9 @@ export class RepoSettingsPage {
     const fromPresets = PRESETS.filter((p) => this.chosen().has(p.id)).flatMap((p) => p.patterns);
     return parsePatterns([...fromPresets, this.custom()].join('\n'));
   });
-  protected readonly yaml = computed(() => buildYaml(this.patterns()));
+  protected readonly yaml = computed(() =>
+    buildYaml(this.patterns(), LANG, this.blocking(), this.reviews()),
+  );
 
   constructor() {
     // Premier dépôt choisi par défaut, dès que la liste arrive.

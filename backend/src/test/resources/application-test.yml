@@ -1,4 +1,8 @@
 spring:
+  datasource:
+    hikari: # un contexte Spring par classe de test, tous gardés ouverts : PostgreSQL n'accepte que 100 connexions
+      maximum-pool-size: 4
+      minimum-idle: 0
   flyway:
     clean-disabled: false
 sentinel:

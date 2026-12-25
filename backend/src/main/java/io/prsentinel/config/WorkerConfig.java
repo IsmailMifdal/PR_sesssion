@@ -74,7 +74,7 @@ public class WorkerConfig {
             return new AgentReviewPublisher(props, github, store, new TriageAgent(model));
         }
         log.warn("agent IA inactif (clé absente ou sentinel.agent.enabled=false) : alertes brutes");
-        return new RawCommentPublisher(github, store, props.github().checkName(), null);
+        return new RawCommentPublisher(github, store, null);
     }
 
     @Bean
@@ -83,7 +83,7 @@ public class WorkerConfig {
             BillingSettings billing, ReviewNotifier notifier) {
         String billingUrl = billing.frontUrl().isEmpty() ? null : billing.frontUrl() + "/console/facturation";
         return new ReviewPipeline(props, queue, store, github, checkout, scanners.scanners(), publisher, quota,
-                billingUrl, notifier);
+                billingUrl, notifier, billing.frontUrl().isEmpty() ? null : billing.frontUrl());
     }
 
     @Bean

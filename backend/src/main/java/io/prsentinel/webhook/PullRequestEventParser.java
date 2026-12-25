@@ -23,9 +23,23 @@ public final class PullRequestEventParser {
         if (payload == null || !payload.isObject()) {
             throw new InvalidPayloadException("payload JSON objet attendu");
         }
-        if (!SCANNED_ACTIONS.contains(text(payload, "action"))) {
+        String action = text(payload, "action");
+        // Branche cible modifiée : même commit, mais la PR n'apporte plus les mêmes lignes. Sans nouvelle analyse, une
+        // PR validée vers une branche de travail garderait son check vert une fois redirigée vers main.
+        boolean retargeted = action.equals("edited") && payload.path("changes").path("base").isObject();
+        if (!SCANNED_ACTIONS.contains(action) && !retargeted) {
             return Optional.empty();
         }
+        return Optional.of(job(deliveryId, payload, retargeted));
+    }
+
+    /** PR fermée ou fusionnée : ses coordonnées, pour les autres PR ouvertes sur le même commit. */
+    public static Optional<NewJob> closed(JsonNode payload) {
+        return payload != null && payload.path("action").asText().equals("closed")
+                ? Optional.of(job("fermeture", payload, false)) : Optional.empty();
+    }
+
+    private static NewJob job(String deliveryId, JsonNode payload, boolean force) {
         long installationId = positiveLong(payload, "installation", "id");
         String repo = text(payload, "repository", "full_name");
         long number = positiveLong(payload, "pull_request", "number");
@@ -44,7 +58,7 @@ public final class PullRequestEventParser {
         if (!SHA.matcher(base).matches()) {
             throw new InvalidPayloadException("pull_request.base.sha invalide");
         }
-        return Optional.of(new NewJob(deliveryId, installationId, repo, (int) number, head, base));
+        return new NewJob(deliveryId, installationId, repo, (int) number, head, base, force);
     }
 
     private static JsonNode node(JsonNode root, String... path) {

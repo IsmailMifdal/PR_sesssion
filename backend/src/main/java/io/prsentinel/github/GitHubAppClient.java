@@ -12,9 +12,11 @@ import io.prsentinel.diff.PullRequestDiff;
 import io.prsentinel.diff.UnifiedDiffParser;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.security.interfaces.RSAPrivateKey;
 import java.time.Clock;
 import java.time.Duration;
@@ -130,6 +132,23 @@ public class GitHubAppClient {
         }
     }
 
+    /** @param author identifiant GitHub de l'auteur de la PR */
+    public record PullRequest(boolean closed, String author) {}
+
+    /** État actuel d'une PR ; vide si GitHub ne la connaît pas. */
+    public Optional<PullRequest> pullRequest(String token, String repo, int pr) {
+        try {
+            JsonNode p = send("GET", "/repos/" + repo + "/pulls/" + pr, token, null).json();
+            return Optional.of(new PullRequest("closed".equals(p.path("state").asText()),
+                    p.path("user").path("login").asText("")));
+        } catch (GitHubException e) {
+            if (Integer.valueOf(404).equals(e.status())) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
     // --- Diff de la PR ---------------------------------------------------------------------------
 
     /** Lignes ajoutées par la PR, fichier par fichier (fichiers supprimés exclus). */
@@ -223,12 +242,64 @@ public class GitHubAppClient {
     /** @param conclusion {@code success}, {@code failure} ou {@code neutral} (revue non effectuée, ex. quota) */
     public long createCheckRun(String token, String repo, String name, String headSha, String conclusion,
             String title, String summary) {
+        return concludeCheckRun(token, repo, null, name, headSha, conclusion, title, summary, null);
+    }
+
+    /**
+     * Dernier check de ce nom publié par l'app sur ce commit. On le met à jour au lieu d'en empiler un second : GitHub
+     * regroupe tous les checks d'une app sur un commit, et un ancien échec pourrait y masquer le nouveau résultat.
+     */
+    public Optional<Long> latestCheckRun(String token, String repo, String name, String headSha) {
+        JsonNode runs = send("GET", "/repos/" + repo + "/commits/" + headSha + "/check-runs?filter=latest&per_page=1&app_id="
+                + appId + "&check_name=" + URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20"), token, null).json();
+        JsonNode id = runs.path("check_runs").path(0).path("id");
+        return id.isIntegralNumber() ? Optional.of(id.asLong()) : Optional.empty();
+    }
+
+    /** Check « en cours », visible sur la PR dès le début de l'analyse : celui du commit est repris s'il existe. */
+    public long startCheckRun(String token, String repo, String name, String headSha, String title, String summary) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("name", name);
-        payload.put("head_sha", headSha);
+        payload.put("status", "in_progress");
+        payload.put("output", Map.of("title", title, "summary", summary));
+        Optional<Long> existing = latestCheckRun(token, repo, name, headSha);
+        if (existing.isPresent()) {
+            try {
+                JsonNode run = send("PATCH", "/repos/" + repo + "/check-runs/" + existing.get(), token, payload).json();
+                if ("in_progress".equals(run.path("status").asText())) {
+                    return existing.get();
+                }
+            } catch (GitHubException e) {
+                if (!e.isPermanent()) {
+                    throw e;
+                }
+            }
+        }
+        payload.put("head_sha", headSha); // aucun check, ou GitHub refuse de le rouvrir
+        return send("POST", "/repos/" + repo + "/check-runs", token, payload).json().path("id").asLong();
+    }
+
+    /**
+     * Conclut un check run.
+     *
+     * @param checkRunId check « en cours » à conclure ; {@code null} pour en créer un directement conclu
+     * @param detailsUrl lien « Details » (revue dans la console), ou {@code null}
+     */
+    public long concludeCheckRun(String token, String repo, Long checkRunId, String name, String headSha,
+            String conclusion, String title, String summary, String detailsUrl) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("name", name);
         payload.put("status", "completed");
         payload.put("conclusion", conclusion);
         payload.put("output", Map.of("title", title, "summary", summary));
+        if (detailsUrl != null) {
+            payload.put("details_url", detailsUrl);
+        }
+        if (checkRunId != null) {
+            return send("PATCH", "/repos/" + repo + "/check-runs/" + checkRunId, token, payload).json().path("id")
+                    .asLong();
+        }
+        payload.put("head_sha", headSha);
         return send("POST", "/repos/" + repo + "/check-runs", token, payload).json().path("id").asLong();
     }
 
@@ -254,7 +325,9 @@ public class GitHubAppClient {
             }
             HttpResponse<byte[]> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
             if (resp.statusCode() >= 400) {
-                throw new GitHubException(method + " " + shortPath + " : HTTP " + resp.statusCode(), resp.statusCode());
+                boolean limited = rateLimited(resp);
+                throw new GitHubException(method + " " + shortPath + " : HTTP " + resp.statusCode()
+                        + (limited ? " (limite de débit)" : ""), resp.statusCode(), limited);
             }
             JsonNode json = resp.body().length == 0 ? mapper.createObjectNode() : mapper.readTree(resp.body());
             String next = resp.headers().firstValue("Link").map(GitHubAppClient::nextLink).orElse(null);
@@ -265,6 +338,16 @@ public class GitHubAppClient {
             Thread.currentThread().interrupt();
             throw new GitHubException(method + " " + shortPath + " : interrompu", null);
         }
+    }
+
+    /** Limite de débit primaire (quota épuisé) ou secondaire ({@code Retry-After}, message explicite). */
+    private static boolean rateLimited(HttpResponse<byte[]> resp) {
+        if (resp.statusCode() == 429) {
+            return true;
+        }
+        return resp.statusCode() == 403 && (resp.headers().firstValue("Retry-After").isPresent()
+                || resp.headers().firstValue("X-RateLimit-Remaining").filter("0"::equals).isPresent()
+                || new String(resp.body(), java.nio.charset.StandardCharsets.UTF_8).contains("rate limit"));
     }
 
     static String nextLink(String header) {

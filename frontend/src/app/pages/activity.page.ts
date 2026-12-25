@@ -5,6 +5,7 @@ import { SessionService } from '../session.service';
 import { ActivityEntry } from '../models';
 import { TPipe, t } from '../i18n/i18n';
 import { Icon } from '../ui/icon';
+import { MOTIFS } from '../ui/motif';
 
 export const ACTIVITY_PAGE = 50;
 
@@ -15,6 +16,9 @@ const ACTIONS: Record<string, { label: string; icon: string }> = {
   PAIEMENT_DEMARRE: { label: 'Paiement ouvert', icon: 'card' },
   PORTAIL_OUVERT: { label: 'Portail de facturation ouvert', icon: 'card' },
   ABONNEMENT: { label: 'Abonnement mis à jour', icon: 'coin' },
+  ALERTE_ECARTEE: { label: 'Alerte écartée', icon: 'filter' },
+  ALERTE_RETABLIE: { label: 'Alerte rétablie', icon: 'alert' },
+  ANALYSE_RELANCEE: { label: 'Analyse relancée', icon: 'scan' },
   DONNEES_EXPORTEES: { label: 'Données personnelles exportées', icon: 'external' },
 };
 
@@ -40,6 +44,16 @@ export function describe(e: Pick<ActivityEntry, 'action' | 'detail'>): string[] 
       if (typeof d['rapportHebdo'] === 'boolean') out.push(t(d['rapportHebdo'] ? 'rapport hebdomadaire activé' : 'rapport hebdomadaire désactivé'));
       break;
     }
+    case 'ALERTE_ECARTEE':
+    case 'ALERTE_RETABLIE':
+      if (typeof d['depot'] === 'string') out.push(d['depot']);
+      if (typeof d['regle'] === 'string') out.push(d['regle'].split('.').at(-1) ?? '');
+      if (typeof d['fichier'] === 'string') out.push(d['fichier']);
+      if (MOTIFS[String(d['motif'])]) out.push(t(MOTIFS[String(d['motif'])]));
+      break;
+    case 'ANALYSE_RELANCEE':
+      if (typeof d['depot'] === 'string') out.push(`${d['depot']} #${d['pr'] ?? '?'}`);
+      break;
     case 'PAIEMENT_DEMARRE':
       if (typeof d['sieges'] === 'number') out.push(t('{n} siège(s)', { n: d['sieges'] }));
       if (d['essai'] === true) out.push(t('avec période d’essai'));

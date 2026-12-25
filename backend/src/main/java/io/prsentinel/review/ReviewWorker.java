@@ -2,6 +2,7 @@ package io.prsentinel.review;
 
 import io.prsentinel.config.SentinelProperties;
 import io.prsentinel.github.GitHubException;
+import io.prsentinel.scan.GitCheckout;
 import io.prsentinel.webhook.JobQueue;
 import io.prsentinel.webhook.ScanJob;
 import java.time.Duration;
@@ -33,8 +34,14 @@ public class ReviewWorker implements SmartLifecycle {
 
     /** Traite au plus une tâche ; {@code false} si la file était vide. */
     public boolean runOnce() {
-        queue.reapExpired();
+        for (ScanJob lost : queue.reapExpired()) { // worker arrêté en pleine analyse, essais épuisés
+            pipeline.abandon(lost, "L'analyse a été interrompue plusieurs fois."); // check conclu juste après
+        }
         store.reapStale(props.queue().lease());
+        // Avant les analyses : la personne qui vient d'écarter une alerte attend que le check change.
+        if (pipeline.settleNextCheck()) {
+            return true;
+        }
         Optional<ScanJob> claimed = queue.claim(props.queue().lease());
         if (claimed.isEmpty()) {
             return false;
@@ -47,6 +54,7 @@ public class ReviewWorker implements SmartLifecycle {
             if (!queue.complete(job)) {
                 log.warn("tâche {} : bail perdu avant la fin", job.id());
             }
+            pipeline.settleCheck(job);
         } catch (ReviewPipeline.LeaseLostException e) {
             log.warn("tâche {} : bail repris par un autre worker, rien publié", job.id());
         } catch (InterruptedException e) {
@@ -68,6 +76,20 @@ public class ReviewWorker implements SmartLifecycle {
         Optional<String> status = queue.fail(job, e.getClass().getSimpleName() + ": " + e.getMessage(),
                 props.queue().backoffBase(), props.queue().backoffMax(), permanent);
         log.warn("tâche {} en échec ({}) → {}", job.id(), e.getMessage(), status.orElse("bail perdu"));
+        if (status.filter("dead"::equals).isPresent()) {
+            pipeline.abandon(job, publicReason(e));
+            pipeline.settleCheck(job);
+        }
+    }
+
+    /** Cause affichée sur la PR : une catégorie, jamais le message technique (chemins, réponses d'API). */
+    static String publicReason(Exception e) {
+        return switch (e) {
+            case ReviewPipeline.AllScannersFailedException x -> "Aucun scanner n'a pu terminer.";
+            case GitCheckout.CheckoutException x -> "Le commit n'a pas pu être récupéré.";
+            case GitHubException x -> "GitHub a refusé une étape de la revue.";
+            default -> "Une erreur interne a interrompu la revue.";
+        };
     }
 
     private void loop() {
@@ -94,6 +116,10 @@ public class ReviewWorker implements SmartLifecycle {
 
     @Override
     public void start() {
+        int recovered = queue.recoverIgnoredRequests();
+        if (recovered > 0) {
+            log.info("{} analyse(s) redemandée(s) pendant le déploiement : remises en file", recovered);
+        }
         running = true;
         thread = Thread.ofVirtual().name("review-worker").start(this::loop);
     }

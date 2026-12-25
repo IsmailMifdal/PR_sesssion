@@ -35,12 +35,22 @@ public class FakeGitHub implements AutoCloseable {
     public final List<JsonNode> checkRuns = Collections.synchronizedList(new ArrayList<>());
     /** Fichiers de la PR : nom → patch unifié. */
     public final Map<String, String> prFiles = Collections.synchronizedMap(new LinkedHashMap<>());
+    /** Nombre de mises à jour de check à refuser (403, limite de débit). */
+    public final AtomicInteger limitCheckPatches = new AtomicInteger();
+    public final java.util.Set<Integer> closedPulls = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Si vrai, un check conclu ne peut plus repasser « en cours ». */
+    public volatile boolean refuseReopening;
+    public volatile String pullAuthor = "carol";
     public final AtomicInteger tokenCalls = new AtomicInteger();
     public volatile String expiresAt = "2099-01-01T00:00:00Z";
     /** Fichiers du dépôt par « chemin@ref » (API contents). */
     public final Map<String, String> repoFiles = Collections.synchronizedMap(new LinkedHashMap<>());
     /** Si non nul, toute requête hors jeton renvoie ce code. */
     public volatile Integer failWith;
+    /** Si vrai, une revue avec des commentaires de ligne est refusée (422), comme quand une ligne sort du diff. */
+    public volatile boolean rejectLineComments;
+    /** Conclusions successives des checks, dans l'ordre (un check « en cours » n'y figure pas). */
+    public final List<String> conclusions = Collections.synchronizedList(new ArrayList<>());
 
     public FakeGitHub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -98,6 +108,13 @@ public class FakeGitHub implements AutoCloseable {
             }
             return;
         }
+        if (path.matches("/repos/.+/pulls/\\d+") && method.equals("GET")) {
+            ObjectNode pr = MAPPER.createObjectNode().put("state",
+                    closedPulls.contains(Integer.valueOf(path.substring(path.lastIndexOf('/') + 1))) ? "closed" : "open");
+            pr.putObject("user").put("login", pullAuthor);
+            respond(ex, 200, pr, null);
+            return;
+        }
         if (path.matches("/repos/.+/pulls/\\d+/files") && method.equals("GET")) {
             ArrayNode files = MAPPER.createArrayNode();
             prFiles.forEach((name, patch) -> {
@@ -138,14 +155,56 @@ public class FakeGitHub implements AutoCloseable {
             }
         }
         if (path.matches("/repos/.+/pulls/\\d+/reviews") && method.equals("POST")) {
+            if (rejectLineComments && !body.path("comments").isEmpty()) {
+                respond(ex, 422, MAPPER.createObjectNode().put("message", "line must be part of the diff"), null);
+                return;
+            }
             reviews.add(body);
             respond(ex, 200, MAPPER.createObjectNode().put("id", 900 + reviews.size()), null);
             return;
         }
+        if (path.matches("/repos/.+/commits/[^/]+/check-runs") && method.equals("GET")) {
+            String wanted = path.replaceFirst(".*/commits/([^/]+)/check-runs", "$1");
+            ArrayNode found = MAPPER.createArrayNode();
+            for (int i = checkRuns.size() - 1; i >= 0 && found.isEmpty(); i--) {
+                if (checkRuns.get(i).path("head_sha").asText().equals(wanted)
+                        && query.contains("check_name=" + checkRuns.get(i).path("name").asText())) {
+                    found.addObject().put("id", 701 + i);
+                }
+            }
+            respond(ex, 200, MAPPER.createObjectNode().put("total_count", found.size()).set("check_runs", found), null);
+            return;
+        }
         if (path.matches("/repos/.+/check-runs") && method.equals("POST")) {
             checkRuns.add(body);
+            if (body.has("conclusion")) {
+                conclusions.add(body.path("conclusion").asText());
+            }
             respond(ex, 201, MAPPER.createObjectNode().put("id", 700 + checkRuns.size()), null);
             return;
+        }
+        if (path.matches("/repos/.+/check-runs/\\d+") && method.equals("PATCH")) {
+            int index = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1)) - 701;
+            if (limitCheckPatches.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
+                ex.getResponseHeaders().add("Retry-After", "60");
+                respond(ex, 403, MAPPER.createObjectNode().put("message", "secondary rate limit"), null);
+                return;
+            }
+            if (index >= 0 && index < checkRuns.size()) {
+                ObjectNode run = (ObjectNode) checkRuns.get(index); // même objet : état courant du check
+                if (body.has("conclusion")) {
+                    conclusions.add(body.path("conclusion").asText());
+                } else if (refuseReopening) {
+                    respond(ex, 200, MAPPER.createObjectNode().put("id", 701 + index).put("status", "completed"), null);
+                    return;
+                } else {
+                    run.remove("conclusion");
+                }
+                run.setAll((ObjectNode) body);
+                respond(ex, 200, MAPPER.createObjectNode().put("id", 701 + index)
+                        .put("status", body.path("status").asText()), null);
+                return;
+            }
         }
         respond(ex, 404, MAPPER.createObjectNode().put("message", "Not Found"), null);
     }

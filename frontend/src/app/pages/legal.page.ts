@@ -86,6 +86,19 @@ import { LEGAL, SOUS_TRAITANTS } from './legal';
                 <td>Mesurer et améliorer la qualité (intérêt légitime)</td>
                 <td>Comme la revue concernée, ou jusqu'à la suppression de votre compte</td>
               </tr>
+              <tr>
+                <td>
+                  Alertes écartées : login GitHub de la personne, motif, justification, date
+                </td>
+                <td>
+                  Appliquer la décision et en garder la trace (intérêt légitime). Visible par les
+                  personnes qui ont accès au dépôt
+                </td>
+                <td>
+                  Jusqu'au rétablissement de l'alerte, la désinstallation de l'app ou le retrait du
+                  dépôt. À la suppression du compte : le nom est retiré, la décision reste
+                </td>
+              </tr>
               <tr><td>Notifications : adresses e-mail des destinataires du rapport hebdomadaire ; URL du webhook Slack
                 (chiffrée en AES-256-GCM)</td><td>Envoyer les alertes et le rapport demandés par le compte</td>
                 <td>Jusqu'à leur retrait dans la console, ou la désinstallation de l'app</td></tr>

@@ -41,6 +41,7 @@ public class DataPurge {
     @Transactional
     public void installation(long githubInstallationId) {
         jdbc.sql("DELETE FROM scan_job WHERE installation_id = ?").param(githubInstallationId).update();
+        jdbc.sql("DELETE FROM check_a_conclure WHERE installation_id = ?").param(githubInstallationId).update();
         int n = jdbc.sql("DELETE FROM installation WHERE github_installation_id = ?").param(githubInstallationId).update();
         jdbc.sql("DELETE FROM user_installation WHERE github_installation_id = ?").param(githubInstallationId).update();
         jdbc.sql("DELETE FROM notification_settings WHERE github_installation_id = ?").param(githubInstallationId).update();
@@ -54,6 +55,7 @@ public class DataPurge {
     public void repositories(Collection<String> fullNames) {
         for (String repo : fullNames) {
             jdbc.sql("DELETE FROM scan_job WHERE repo_full_name = ?").param(repo).update();
+            jdbc.sql("DELETE FROM check_a_conclure WHERE depot = ?").param(repo).update();
             jdbc.sql("DELETE FROM repository WHERE nom_complet = ?").param(repo).update();
             jdbc.sql("DELETE FROM user_repo WHERE depot = ?").param(repo).update();
         }
@@ -68,6 +70,9 @@ public class DataPurge {
         // (historique de ce compte) mais sans plus nommer la personne.
         jdbc.sql("DELETE FROM activity WHERE user_id = ? AND github_installation_id IS NULL").param(userId).update();
         jdbc.sql("UPDATE activity SET acteur = NULL, user_id = NULL WHERE user_id = ?").param(userId).update();
+        // Une alerte écartée engage le dépôt : la décision reste, sans nommer la personne.
+        jdbc.sql("UPDATE alerte_exception SET auteur_cle = 'supprime', auteur_login = NULL WHERE auteur_cle = ?")
+                .param("u:" + userId).update();
         jdbc.sql("DELETE FROM app_user WHERE id = ?").param(userId).update();
         log.info("compte utilisateur {} supprimé à sa demande", userId);
     }

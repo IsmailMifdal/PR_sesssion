@@ -50,6 +50,19 @@ public final class SafeFiles {
         }
     }
 
+    /** Assez pour tout fichier source : au-delà, on ne calcule pas d'empreinte. */
+    public static final long MAX_RAW_BYTES = 20_000_000;
+
+    /** Lignes du fichier octet pour octet, quel que soit l'encodage : pour comparer du code, jamais pour l'afficher. */
+    public static Optional<List<String>> readRawLines(Path file) {
+        try {
+            return Files.size(file) > MAX_RAW_BYTES ? Optional.empty()
+                    : Optional.of(Files.readAllLines(file, StandardCharsets.ISO_8859_1));
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
     /** Lignes du fichier, ou vide s'il est trop gros, binaire ou illisible. */
     public static Optional<List<String>> readLines(Path file) {
         try {

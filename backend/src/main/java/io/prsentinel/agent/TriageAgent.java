@@ -51,9 +51,18 @@ public class TriageAgent {
         return systemPrompt;
     }
 
+    /** Ajoutée au message, pas au prompt système : le prompt évalué par le banc reste identique mot pour mot. */
+    static final String IN_ENGLISH = "\n\nLangue : rédige le champ « explication » en anglais (les autres champs et leurs "
+            + "valeurs ne changent pas).";
+
     public Triage triage(Finding finding, String excerpt, AgentTools tools, String model, UsageMeter meter,
             SecretMasker masker) {
-        String user = userMessage(finding, excerpt);
+        return triage(finding, excerpt, tools, model, meter, masker, false);
+    }
+
+    public Triage triage(Finding finding, String excerpt, AgentTools tools, String model, UsageMeter meter,
+            SecretMasker masker, boolean english) {
+        String user = userMessage(finding, excerpt) + (english ? IN_ENGLISH : "");
         long in0 = meter.tokensIn();
         long out0 = meter.tokensOut();
         String lastError = null;

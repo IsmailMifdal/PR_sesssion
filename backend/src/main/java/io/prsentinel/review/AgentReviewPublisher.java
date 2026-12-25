@@ -10,11 +10,15 @@ import io.prsentinel.agent.Verdict;
 import io.prsentinel.agent.Verdict.Decision;
 import io.prsentinel.config.SentinelProperties;
 import io.prsentinel.github.GitHubAppClient;
+import io.prsentinel.github.GitHubException;
 import io.prsentinel.scan.Finding;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -57,7 +61,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         BigDecimal spent = store.costToday(repo);
         if (spent.compareTo(cfg.dailyBudgetUsdPerRepo()) >= 0) {
             log.info("budget IA quotidien atteint pour {} : alertes brutes", repo);
-            return new RawCommentPublisher(github, store, props.github().checkName(),
+            return new RawCommentPublisher(github, store,
                     "Budget IA quotidien atteint pour ce dépôt : alertes brutes, non triées.").publish(ctx);
         }
 
@@ -65,7 +69,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
                 .sorted((a, b) -> RawReportRenderer.bySeverity().compare(a.finding(), b.finding())).toList();
         TriageSession.Result session = new TriageSession(cfg, agent).run(
                 ordered.stream().map(ReviewStore.StoredFinding::finding).toList(), ctx.source(), ctx.diff(),
-                cfg.dailyBudgetUsdPerRepo().subtract(spent), ctx.meter());
+                cfg.dailyBudgetUsdPerRepo().subtract(spent), ctx.meter(), ctx.notes().lang() == Lang.EN);
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < ordered.size(); i++) {
             ReviewStore.StoredFinding sf = ordered.get(i);
@@ -78,16 +82,102 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
             items.add(new Item(sf, t));
         }
 
-        CheckDecision decision = CheckDecision.of(items, ctx.results());
-        boolean blocking = !decision.success();
-        List<GitHubAppClient.ReviewComment> comments = lineComments(items, ctx);
-        String summary = ReviewSummary.render(ctx.job().headSha(), ctx.results(), items, ctx.meter().cost(),
-                decision) + ReviewSummary.ignoredLine(ctx.ignoredByConfig());
+        CheckDecision decision = CheckDecision.of(items, ctx.results(), ctx.notes().dismissed().size(),
+                ctx.notes().blocking(), ctx.notes().lang());
+        Progress progress = Progress.since(ctx.notes().previous(), items, ctx);
         ctx.ensureLeaseOwner().run(); // ne jamais publier si un autre worker a repris la tâche
-        github.createReview(ctx.token(), repo, ctx.job().prNumber(), ctx.job().headSha(), summary, comments);
-        Publication.finishWithCheck(github, store, ctx, props.github().checkName(), decision);
+        if (progress.worthPublishing(decision)) {
+            publishReview(ctx, items, progress, decision);
+        } else {
+            log.info("{}#{} : rien de nouveau depuis la revue précédente, check mis à jour sans nouvelle revue", repo,
+                    ctx.job().prNumber());
+        }
+        store.markCommented(List.copyOf(progress.commented()));
+        store.recordPublished(ctx.reviewId(), decision.conclusion(), decision.blocking(),
+                ctx.results().stream().filter(r -> !r.isOk()).count(), ctx.notes().blocking(), ctx.notes().lang(), null);
         return new ReviewPipeline.PublishOutcome(ctx.meter().tokensIn(), ctx.meter().tokensOut(), ctx.meter().cost(),
-                blocking);
+                decision.blocking(), progress.hasNewIssues());
+    }
+
+    /**
+     * Ce qui a changé depuis la dernière revue de la PR. Sans cela, chaque push répéterait les mêmes commentaires
+     * sur les mêmes lignes et une PR relue dix fois deviendrait illisible.
+     */
+    record Progress(ReviewStore.PreviousReview previous, List<Item> open, Set<Long> commented, Set<Long> known, int fixed) {
+
+        static Progress since(ReviewStore.PreviousReview previous, List<Item> items, ReviewPipeline.ReviewContext ctx) {
+            List<Item> open = items.stream().filter(i -> i.triaged() && i.verdict().decision() != Decision.FAUX_POSITIF)
+                    .toList();
+            if (previous == null) {
+                return new Progress(null, open, Set.of(), Set.of(), 0);
+            }
+            List<ReviewStore.StoredFinding> present = new ArrayList<>(items.stream().map(Item::finding).toList());
+            ctx.notes().dismissed().forEach(d -> present.add(d.finding()));
+            Set<Long> known = matching(present, previous.open());
+            // Un scanner en échec ne prouve rien : on n'annonce une correction que si tous ont répondu.
+            boolean complete = ctx.results().stream().allMatch(io.prsentinel.scan.ScanResult::isOk);
+            return new Progress(previous, open, matching(present, previous.commented()), known,
+                    complete ? previous.open().size() - known.size() : 0);
+        }
+
+        /**
+         * Alertes présentes qui étaient déjà dans la revue précédente. Chaque ancienne alerte n'en couvre qu'une : une
+         * seconde ligne identique dans le même fichier est un nouveau problème. À ligne égale, le même voisinage gagne.
+         */
+        static Set<Long> matching(List<ReviewStore.StoredFinding> present, List<ReviewStore.Mark> before) {
+            List<ReviewStore.Mark> left = new ArrayList<>(before);
+            Set<Long> found = new HashSet<>();
+            present.stream().filter(f -> left.remove(f.mark())).forEach(f -> found.add(f.id()));
+            for (var f : present) {
+                if (!found.contains(f.id())) {
+                    left.stream().filter(m -> m.hash().equals(f.hash())).findFirst().ifPresent(m -> {
+                        left.remove(m);
+                        found.add(f.id());
+                    });
+                }
+            }
+            return found;
+        }
+
+        /** Le fil de discussion existe déjà sur la PR ; GitHub le garde ancré à la ligne. */
+        boolean alreadyCommented(Item i) {
+            return i.triaged() && i.verdict().decision() != Decision.FAUX_POSITIF && commented.contains(i.finding().id());
+        }
+
+        List<Item> carried() {
+            return open.stream().filter(this::alreadyCommented).toList();
+        }
+
+        boolean hasNewIssues() {
+            return previous == null || open.stream().anyMatch(i -> !known.contains(i.finding().id()));
+        }
+
+        boolean worthPublishing(CheckDecision decision) {
+            return hasNewIssues() || fixed > 0 || !decision.conclusion().equals(previous.conclusion());
+        }
+    }
+
+    private void publishReview(ReviewPipeline.ReviewContext ctx, List<Item> items, Progress progress,
+            CheckDecision decision) {
+        String repo = ctx.job().repoFullName();
+        List<Item> fresh = items.stream().filter(i -> !progress.alreadyCommented(i)).toList();
+        Inline inline = lineComments(fresh, ctx);
+        String summary = ReviewSummary.render(ctx, items, inline.covered(), progress, decision);
+        try {
+            github.createReview(ctx.token(), repo, ctx.job().prNumber(), ctx.job().headSha(), summary,
+                    inline.comments());
+            store.markCommented(inline.covered().stream().map(i -> i.finding().id()).toList());
+        } catch (GitHubException e) {
+            if (!Integer.valueOf(422).equals(e.status()) || inline.comments().isEmpty()) {
+                throw e;
+            }
+            // Une seule ligne refusée (diff recalculé, fichier renommé…) fait rejeter toute la revue. Mieux vaut les
+            // mêmes constats dans le corps de la revue que rien du tout.
+            log.warn("{}#{} : commentaires de ligne refusés par GitHub, publiés dans le corps de la revue", repo,
+                    ctx.job().prNumber());
+            github.createReview(ctx.token(), repo, ctx.job().prNumber(), ctx.job().headSha(),
+                    ReviewSummary.render(ctx, items, Set.of(), progress, decision), List.of());
+        }
     }
 
     /** Bloc de lignes [début, fin] que remplace un correctif publiable en suggestion. */
@@ -101,7 +191,7 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
     static java.util.Optional<FixBlock> fixBlock(Item item, ReviewPipeline.ReviewContext ctx) {
         Finding f = item.finding().finding();
         Verdict v = item.verdict();
-        if (v.decision() != Decision.VRAI_PROBLEME || f.line() == null) {
+        if (v.decision() != Decision.VRAI_PROBLEME || f.line() == null || v.correctif() == null) {
             return java.util.Optional.empty();
         }
         var code = SuggestionPolicy.accept(v.correctif());
@@ -119,7 +209,8 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         } else {
             return java.util.Optional.empty(); // plusieurs lignes sans bloc précisé : on ne devine pas
         }
-        boolean nearFinding = f.line() >= start - Verdict.MAX_REPLACED_LINES && f.line() <= end + Verdict.MAX_REPLACED_LINES;
+        boolean nearFinding = f.lastLine() >= start - Verdict.MAX_REPLACED_LINES
+                && f.line() <= end + Verdict.MAX_REPLACED_LINES;
         for (int n = start; n <= end; n++) {
             if (!ctx.diff().commentable(f.path(), n)) {
                 return java.util.Optional.empty();
@@ -163,49 +254,65 @@ public class AgentReviewPublisher implements ReviewPipeline.Publisher {
         return String.join("\n", lines);
     }
 
+    /** Commentaires à poster, et alertes dont ils parlent. */
+    record Inline(List<GitHubAppClient.ReviewComment> comments, Set<Item> covered) {}
+
     /** Commentaires de ligne : vrais problèmes et alertes à vérifier, sur les lignes modifiées. */
-    static List<GitHubAppClient.ReviewComment> lineComments(List<Item> items, ReviewPipeline.ReviewContext ctx) {
+    static Inline lineComments(List<Item> items, ReviewPipeline.ReviewContext ctx) {
         List<GitHubAppClient.ReviewComment> comments = new ArrayList<>();
+        Set<Item> covered = new LinkedHashSet<>();
+        Set<String> seen = new HashSet<>();
         for (Item item : items) {
             Finding f = item.finding().finding();
-            if (!item.triaged() || item.verdict().decision() == Decision.FAUX_POSITIF || f.line() == null
-                    || !ctx.diff().commentable(f.path(), f.line())) {
+            var anchor = ctx.diff().firstCommentable(f.path(), f.line(), f.lastLine());
+            if (!item.triaged() || item.verdict().decision() == Decision.FAUX_POSITIF || anchor.isEmpty()) {
+                continue;
+            }
+            covered.add(item);
+            // Deux règles du même outil sur la même ligne partagent un seul triage : un seul commentaire suffit.
+            if (!seen.add(f.tool() + "|" + f.path() + "|" + f.line())) {
                 continue;
             }
             var block = fixBlock(item, ctx);
             if (block.isPresent()) { // ancré sur le bloc remplacé, pour que la suggestion s'applique proprement
                 comments.add(new GitHubAppClient.ReviewComment(f.path(), block.get().start(), block.get().end(),
-                        lineComment(item, block)));
+                        lineComment(item, block, ctx.notes().lang(), ctx.notes().detailsUrl())));
             } else {
-                comments.add(new GitHubAppClient.ReviewComment(f.path(), f.line(), lineComment(item, block)));
+                comments.add(new GitHubAppClient.ReviewComment(f.path(), anchor.get(), lineComment(item, block, ctx.notes().lang(), ctx.notes().detailsUrl())));
             }
         }
-        return comments;
+        return new Inline(comments, covered);
     }
 
-    static String lineComment(Item item, java.util.Optional<FixBlock> block) {
+    static String lineComment(Item item, java.util.Optional<FixBlock> block, Lang lang, String detailsUrl) {
         Finding f = item.finding().finding();
         Verdict v = item.verdict();
         StringBuilder sb = new StringBuilder();
-        sb.append("**").append(v.gravite().name()).append("**")
-                .append(v.decision() == Decision.A_VERIFIER ? " · à vérifier" : "")
+        sb.append("**").append(lang.t(v.gravite().name())).append("**")
+                .append(v.decision() == Decision.A_VERIFIER ? " · " + lang.t("à vérifier") : "")
                 .append(" · ").append(code(f.ruleId(), 120)).append(" · ").append(code(f.path() + ":" + f.line()))
                 .append("\n\n").append(escape(v.explication(), Verdict.MAX_EXPLANATION_CHARS)).append("\n");
         boolean hasFix = v.decision() == Decision.VRAI_PROBLEME && v.correctif() != null && !v.correctif().isBlank();
         if (block.isPresent()) {
-            sb.append("\n_Correctif proposé par l'IA (lignes ").append(block.get().start()).append(" à ")
-                    .append(block.get().end()).append("), à relire avant de l'appliquer :_\n")
+            sb.append("\n").append(lang.t("_Correctif proposé par l'IA (lignes {0} à {1}), à relire avant de l'appliquer :_",
+                    block.get().start(), block.get().end())).append("\n")
                     .append(MarkdownSafety.fencedSuggestion(block.get().code())).append("\n");
         } else if (hasFix && SuggestionPolicy.accept(v.correctif()).isPresent()) {
             // Correctif sûr mais bloc à remplacer incertain : montré pour inspiration, pas applicable en un clic.
-            sb.append("\n_Piste de correctif (non applicable en un clic : à adapter à la main) :_\n")
+            sb.append("\n").append(lang.t("_Piste de correctif (non applicable en un clic : à adapter à la main) :_"))
+                    .append("\n")
                     .append(MarkdownSafety.fencedCode(v.correctif())).append("\n");
         } else if (hasFix) {
-            sb.append("\n_Correctif non publié : il ne passe pas le contrôle de sécurité des suggestions._\n");
+            sb.append("\n").append(lang.t("_Correctif non publié : il ne passe pas le contrôle de sécurité des suggestions._"))
+                    .append("\n");
         }
-        sb.append("\n<sub>").append(f.tool()).append(" · confiance ")
-                .append(String.format(Locale.FRANCE, "%.2f", v.confiance())).append(" · ")
-                .append(item.triage().model()).append("</sub>");
+        sb.append("\n<sub>").append(f.tool()).append(" · ")
+                .append(lang.t("confiance {0}", String.format(lang.locale(), "%.2f", v.confiance()))).append(" · ")
+                .append(item.triage().model());
+        if (detailsUrl != null) { // l'issue est indiquée là où le développeur est bloqué, pas dans une documentation
+            sb.append(" · ").append(lang.t("Fausse alerte ? [Écartez-la avec une justification]({0})", detailsUrl));
+        }
+        sb.append("</sub>");
         return sb.toString();
     }
 }

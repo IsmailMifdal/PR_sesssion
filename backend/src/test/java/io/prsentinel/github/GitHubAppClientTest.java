@@ -171,4 +171,28 @@ class GitHubAppClientTest {
         assertThatThrownBy(() -> new GitHubAppClient(0, FakeGitHub.privateKeyPem(), fake.url(),
                 HttpClient.newHttpClient(), Clock.systemUTC())).isInstanceOf(IllegalStateException.class);
     }
+
+    /** GitHub signale une limite de débit par un 403, comme un refus de droits : seul le second est définitif. */
+    @Test
+    void rateLimitsAreRetriedNotFatal() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            byte[] body = "{\"message\":\"You have exceeded a secondary rate limit\"}".getBytes();
+            ex.sendResponseHeaders(403, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.start();
+        try {
+            var limited = new GitHubAppClient(42, FakeGitHub.privateKeyPem(),
+                    "http://127.0.0.1:" + server.getAddress().getPort(), HttpClient.newHttpClient(), Clock.systemUTC());
+            assertThatThrownBy(() -> limited.pullRequestDiff("t", "acme/widgets", 7))
+                    .isInstanceOfSatisfying(GitHubException.class, e -> {
+                        assertThat(e.isRateLimited()).isTrue();
+                        assertThat(e.isPermanent()).isFalse();
+                    });
+        } finally {
+            server.stop(0);
+        }
+    }
 }

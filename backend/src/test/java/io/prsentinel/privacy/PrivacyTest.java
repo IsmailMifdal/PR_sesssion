@@ -100,9 +100,11 @@ class PrivacyTest extends PostgresTestBase {
 
     @Test
     void uninstallingTheAppErasesThatAccountOnly() throws Exception {
+        jdbc.sql("INSERT INTO check_a_conclure (depot, commit_sha, installation_id) VALUES ('acme/x', 'c', 42)").update();
         review(42, "acme/widgets", 1);
         review(7, "other/repo", 1);
         webhook("installation", "{\"action\":\"deleted\",\"installation\":{\"id\":42}}");
+        assertThat(count("check_a_conclure")).isZero();
         assertThat(jdbc.sql("SELECT nom_complet FROM repository").query(String.class).list()).containsExactly("other/repo");
         assertThat(count("review")).isEqualTo(1);
         assertThat(count("user_installation")).isZero();

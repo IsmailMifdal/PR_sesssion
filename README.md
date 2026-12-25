@@ -4,7 +4,8 @@ Agent IA qui relit chaque pull request sous l'angle de la sécurité. Il lance *
 **Gitleaks** et **Trivy**, garde les alertes des lignes modifiées, puis un agent **Spring AI** trie les
 vrais problèmes des fausses alertes, explique le risque en deux phrases et propose un correctif
 applicable en un clic, directement dans la PR. Un *check run* bloque la fusion tant qu'une faille
-critique reste ouverte.
+critique reste ouverte ; si l'agent se trompe, une personne qui a le droit d'écriture écarte l'alerte avec une
+justification et la fusion se débloque.
 
 Java 21 · Spring Boot 3.5 · Spring AI 1.1 · PostgreSQL (Flyway) · Angular 22 · GitHub App
 
@@ -31,7 +32,9 @@ GitHub ──webhook signé──▶ Spring Boot /webhooks/github ──▶ Post
    une PR pourrait désactiver un scanner (`.gitleaksignore`, `.semgrepignore`, `trivy.yaml`…) sont
    supprimés avant l'analyse, et les commentaires `nosemgrep` / `gitleaks:allow` sont ignorés.
 3. **Filtrage** : seules les alertes sur les lignes ajoutées par la PR (API `pulls/{n}/files`) sont
-   gardées, plus les dépendances vulnérables des fichiers modifiés.
+   gardées, plus les dépendances vulnérables des fichiers modifiés. Une alerte sur plusieurs lignes est gardée
+   dès qu'une de ses lignes change. Une vulnérabilité de dépendance déjà présente sur la branche cible n'est
+   pas attribuée à la PR : la revue en donne seulement le nombre.
 4. **Triage IA** : pour chaque alerte (30 au plus, les plus graves d'abord), l'agent lit le contexte,
    appelle au plus 5 outils et rend un verdict structuré :
    ```java
@@ -43,9 +46,23 @@ GitHub ──webhook signé──▶ Spring Boot /webhooks/github ──▶ Post
    ```
    Une réponse hors format est rejetée et relancée une fois. `gpt-4o-mini` par défaut ; second avis de
    `gpt-4o` quand une alerte est jugée critique.
-5. **Publication** : revue GitHub avec résumé, commentaires sur les lignes et blocs `suggestion` ; les
+5. **Publication** : le check run est visible dès le début (« en cours ») et conclu dans tous les cas : une
+   analyse abandonnée le met en échec avec sa raison, jamais dans le silence. Revue GitHub avec résumé, commentaires sur les lignes et blocs `suggestion` ; les
    faux positifs écartés restent consultables dans un bloc replié. Sans clé OpenAI, ou une fois le budget
-   du jour atteint, PR Sentinel publie les alertes brutes.
+   du jour atteint, PR Sentinel publie les alertes brutes. D'un push à l'autre, un problème déjà commenté
+   n'est pas commenté de nouveau, et la revue annonce ceux qui ont disparu.
+6. **Relance** : bouton « Re-run » du check sur GitHub, ou « Relancer l'analyse » dans la console. Changer la
+   branche cible d'une PR relance l'analyse : un check vert obtenu contre une autre branche ne vaut plus.
+
+### Écarter une alerte
+
+Depuis la console, avec le droit d'écriture sur le dépôt GitHub (relevé à la connexion) : un motif (faux
+positif, code de test, risque accepté) et une justification obligatoire. Le worker recalcule aussitôt le check,
+sans refaire l'analyse ni rappeler le modèle. La décision porte sur ce code précis : elle tombe si la ligne ou ses
+voisines changent, et un risque accepté expire au bout de 90 jours. Tout est tracé dans le journal d'activité et
+listé dans la page « Exceptions », où une alerte peut être rétablie. Le check de la PR nomme chaque alerte écartée, le
+motif et la personne, et signale quand c'est l'auteur de la PR lui-même. Un secret peut être écarté un par un avec une
+justification, jamais par dossier.
 
 | Revues | Détail d'une PR | Métriques |
 |---|---|---|
@@ -97,6 +114,15 @@ GitHub ──webhook signé──▶ Spring Boot /webhooks/github ──▶ Post
   n'introduit ni URL, ni exécution de commande, ni import, ni secret ; il est signalé comme généré par l'IA.
 - **Publication idempotente** : une revue déjà publiée pour un commit n'est jamais republiée ; un worker
   dont le bail a été repris ne publie rien.
+- **Un seul responsable du check** : `CheckSettler` est le seul code qui conclut un check, d'après l'état de la base au
+  moment de publier. Tout commit dont l'analyse commence est inscrit dans `check_a_conclure` et n'en sort que lorsque
+  GitHub a accepté la conclusion : ni un worker arrêté, ni une limite de débit, ni un push ne laissent un check « en
+  cours ». Un check GitHub appartient à un commit : si plusieurs PR ouvertes le partagent, le résultat le plus strict
+  l'emporte.
+- **Exceptions** : écarter une alerte exige le droit d'écriture sur le dépôt, vérifié côté serveur ; l'API n'a pas
+  la clé de la GitHub App, elle dépose une demande que le worker exécute.
+- **Délais bornés** : appels au modèle (90 s), SMTP (5 à 10 s) et GitHub ont tous un délai maximal ; la sonde
+  `/actuator/health` ne dépend pas du serveur de messagerie. Une limite de débit GitHub est retentée, pas définitive.
 - **Coûts et abus** : plafond de dépense par jour et par dépôt (coût compté même en cas d'échec),
   30 alertes au plus envoyées au modèle.
 - **Tableau de bord** : jeton Bearer (32 caractères minimum) comparé à temps constant, CORS limité,
@@ -161,6 +187,8 @@ Référence sans agent (`eval/report-scanners-seuls.json`, règles Java locales 
 - Les scanners tournent sous le même utilisateur que le worker : une faille d'un scanner exploitée par
   un dépôt piégé pourrait lire ses secrets. Prochaine étape : un bac à sable par scan (uid séparé, sans
   réseau ni secret).
+- Le droit d'écriture est relevé à la connexion : un droit retiré sur GitHub reste valable dans la console jusqu'à la
+  fin de la session (8 h au plus).
 - Pas de limite par auteur de PR : sur un dépôt public, n'importe qui peut consommer le budget du jour
   (la PR est alors bloquée, pas acceptée).
 - Les actions GitHub sont épinglées par version, pas par empreinte ; les règles Semgrep du registre ne
@@ -171,7 +199,8 @@ Référence sans agent (`eval/report-scanners-seuls.json`, règles Java locales 
 ## Installation
 
 1. **GitHub App** : permissions *Contents* (lecture), *Pull requests* (écriture), *Checks* (écriture),
-   *Metadata* (lecture) ; événement *Pull request* ; URL de webhook `https://<api>/webhooks/github` ;
+   *Metadata* (lecture) ; événement *Pull request* (les demandes « Re-run » arrivent d'office aux apps qui ont
+   *Checks* en écriture) ; URL de webhook `https://<api>/webhooks/github` ;
    secret de webhook (`openssl rand -hex 32`). Télécharger la clé privée.
 2. **Local** :
    ```bash
@@ -182,7 +211,8 @@ Référence sans agent (`eval/report-scanners-seuls.json`, règles Java locales 
    ```
 3. **Railway** (API, worker et PostgreSQL) : `railway.json` construit `docker/Dockerfile` ; deux services
    depuis la même image (`SENTINEL_WORKER_ENABLED=false` pour l'API, `true` pour le worker), variables
-   de `.env.example`.
+   de `.env.example`. L'ordre de déploiement est libre : une analyse que l'ancien worker aurait close sans la faire
+   est reprise au démarrage du nouveau.
 4. **Vercel** (front) : répertoire `frontend/`, `vercel.json` fourni ; définir
    `SENTINEL_DASHBOARD_ALLOWED_ORIGINS` côté API avec l'URL Vercel. L'API doit être servie en HTTPS (CSP).
 5. **Connexion GitHub** (comptes utilisateurs) : dans la GitHub App, onglet « General », générer un
@@ -217,15 +247,18 @@ Référence sans agent (`eval/report-scanners-seuls.json`, règles Java locales 
    (`ignorer: ["eval/**", "vendor/**"]`, motifs glob). Il est lu sur la branche **cible** de la PR, jamais sur
    la PR elle-même (une PR ne peut pas masquer son propre code) ; un fichier invalide n'exclut rien ; les
    secrets ne sont jamais exclus ; la revue indique combien d'alertes ont été écartées ainsi.
+   `bloquer: critique` (défaut), `haute` ou `jamais` (observation : commente sans bloquer) règle la sévérité du
+   check ; `langue: fr` (défaut) ou `en` règle celle des revues publiées.
    La page « Réglages du dépôt » de la console génère ce fichier et montre, sur les alertes passées du
    dépôt, ce qu'il aurait exclu (même analyseur qu'en revue).
 9. **Journal d'activité** (console) : connexions, réglages de notification, paiements et changements
-   d'abonnement Stripe, export des données. Visible par la personne et les membres des comptes GitHub
+   d'abonnement Stripe, export des données, alertes écartées ou rétablies, analyses relancées. Visible par la personne et les membres des comptes GitHub
    partagés ; même durée de conservation que les revues.
 10. **Statut public** : `GET /status` (sans authentification, sans nom de dépôt, mis en cache 15 s) et page
    `/statut` du front : API, base, retard de la file, dernière revue traitée.
-11. **Console en anglais** : sélecteur FR/EN dans la barre latérale (préférence gardée dans le navigateur).
-   Les pages publiques (accueil, documents légaux) restent en français.
+11. **Anglais** : accueil, exemple public (`/exemple`), statut et console, avec un sélecteur FR/EN ; sans choix
+   enregistré, la langue suit celle du navigateur. Les documents légaux restent en français.
+   `node scripts/check-i18n.mjs` (lancé en CI) échoue si un texte n'est pas traduit.
 12. **Banc réel** : `eval/push-bench.sh <clone du dépôt de banc>` ouvre les 20 cas en vraies PR sur un
    dépôt où l'app est installée.
 

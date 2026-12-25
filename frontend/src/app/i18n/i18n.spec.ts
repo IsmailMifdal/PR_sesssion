@@ -17,11 +17,13 @@ describe('i18n', () => {
     expect(t('{n} cas', {}, null)).toBe('{n} cas');
   });
 
-  it('lit la préférence enregistrée, français par défaut', () => {
+  it('lit la préférence enregistrée, sinon la langue du navigateur', () => {
     expect(storedLang({ getItem: () => 'en' })).toBe('en');
-    expect(storedLang({ getItem: () => 'de' })).toBe('fr');
-    expect(storedLang({ getItem: () => { throw new Error('bloqué'); } })).toBe('fr');
-    expect(storedLang(null)).toBe('fr');
+    expect(storedLang({ getItem: () => 'fr' }, ['en-US'])).toBe('fr'); // le choix prime sur le navigateur
+    expect(storedLang({ getItem: () => 'de' }, ['fr-FR'])).toBe('fr');
+    expect(storedLang({ getItem: () => { throw new Error('bloqué'); } }, [])).toBe('fr');
+    expect(storedLang(null, ['en-US', 'en', 'fr'])).toBe('fr'); // francophone au navigateur anglais
+    expect(storedLang(null, ['en-US', 'en'])).toBe('en');
     expect(localeId('en')).toBe('en-US');
     expect(localeId('fr')).toBe('fr-FR');
   });
