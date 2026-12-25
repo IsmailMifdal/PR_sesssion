@@ -115,6 +115,40 @@ class CheckVerdictTest extends PipelineTestBase {
         assertVerdict(sha, "failure");
     }
 
+    /** GitHub regroupe les checks d'une app sur un commit : un ancien échec laissé à côté pourrait bloquer la fusion. */
+    @Test
+    void dismissingTurnsTheSameCheckGreenInsteadOfAddingOne() {
+        reviewed();
+        dismiss("FAUX_POSITIF");
+        drain();
+        assertThat(fake.conclusions).containsExactly("failure", "success");
+        assertThat(fake.checkRuns).singleElement()
+                .satisfies(c -> assertThat(c.path("conclusion").asText()).isEqualTo("success"));
+    }
+
+    @Test
+    void aRerunReopensTheSameCheck() {
+        reviewed();
+        queue.rerun("acme/widgets", sha, 7);
+        drain();
+        assertThat(fake.conclusions).containsExactly("failure", "failure");
+        assertThat(fake.checkRuns).hasSize(1);
+        assertThat(fake.requests).anySatisfy(r -> {
+            assertThat(r.method()).isEqualTo("PATCH");
+            assertThat(r.body().path("status").asText()).isEqualTo("in_progress");
+        });
+    }
+
+    @Test
+    void aRerunOpensANewCheckWhenGitHubKeepsTheOldOneClosed() {
+        reviewed();
+        fake.refuseReopening = true;
+        queue.rerun("acme/widgets", sha, 7);
+        drain();
+        assertThat(fake.checkRuns).hasSize(2)
+                .allSatisfy(c -> assertThat(c.path("status").asText()).isEqualTo("completed"));
+    }
+
     @Test
     void aPullRequestThatMovedOnNoLongerCountsOnItsOldCommit() throws Exception {
         reviewed();

@@ -115,7 +115,7 @@ public class CheckLedger {
                         rs.getObject("jeton", UUID.class), rs.getInt("tentatives"))).optional();
     }
 
-    /** Conclusion publiée. Si une demande est arrivée entre-temps, le commit reste dû, avec un nouveau check. */
+    /** Conclusion publiée. Si une demande est arrivée entre-temps, le commit reste dû. */
     public void settled(Owed o) {
         int done = jdbc.sql("DELETE FROM check_a_conclure WHERE depot = ? AND commit_sha = ? AND jeton = ?")
                 .params(o.repo(), o.sha(), o.token()).update();

@@ -118,13 +118,21 @@ public class JobQueue {
                 .param("repo", repoFullName).param("sha", headSha).param("pr", prNumber).update();
     }
 
-    /** Passe en {@code dead} les tâches au bail expiré qui ont épuisé leurs tentatives, et les renvoie. */
+    /**
+     * Passe en {@code dead} les tâches au bail expiré qui ont épuisé leurs tentatives, et les renvoie. Si une nouvelle
+     * analyse a été demandée entre-temps, la tâche repart à zéro au lieu d'être abandonnée.
+     */
     public List<ScanJob> reapExpired() {
+        jdbc.sql("""
+                UPDATE scan_job
+                SET status = 'queued', attempts = 0, received_at = now(), run_after = now(), forcee = true,
+                    relance = false, lock_token = NULL, locked_until = NULL, updated_at = now()
+                WHERE status = 'running' AND locked_until < now() AND attempts >= max_attempts AND relance""").update();
         return jdbc.sql("""
                 UPDATE scan_job
                 SET status = 'dead', lock_token = NULL, locked_until = NULL, updated_at = now(),
                     last_error = coalesce(last_error, 'bail expiré après la dernière tentative')
-                WHERE status = 'running' AND locked_until < now() AND attempts >= max_attempts
+                WHERE status = 'running' AND locked_until < now() AND attempts >= max_attempts AND NOT relance
                 RETURNING *""").query(JobQueue::job).list();
     }
 

@@ -185,16 +185,18 @@ final class CheckSettler {
     }
 
     private void conclude(String token, CheckLedger.Owed owed, String conclusion, String title, String summary, String url) {
-        if (owed.checkRunId() != null) {
+        Long run = owed.checkRunId() != null ? owed.checkRunId()
+                : github.latestCheckRun(token, owed.repo(), checkName, owed.sha()).orElse(null);
+        if (run != null) {
             try {
-                github.concludeCheckRun(token, owed.repo(), owed.checkRunId(), checkName, owed.sha(), conclusion, title,
+                github.concludeCheckRun(token, owed.repo(), run, checkName, owed.sha(), conclusion, title,
                         summary, url);
                 return;
             } catch (GitHubException e) {
                 if (!e.isPermanent()) {
                     throw e;
                 }
-                log.warn("check {} refusé par GitHub ({}) : on en publie un nouveau", owed.checkRunId(), e.getMessage());
+                log.warn("check {} refusé par GitHub ({}) : on en publie un nouveau", run, e.getMessage());
             }
         }
         github.concludeCheckRun(token, owed.repo(), null, checkName, owed.sha(), conclusion, title, summary, url);

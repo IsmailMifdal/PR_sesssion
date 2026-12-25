@@ -38,6 +38,8 @@ public class FakeGitHub implements AutoCloseable {
     /** Nombre de mises à jour de check à refuser (403, limite de débit). */
     public final AtomicInteger limitCheckPatches = new AtomicInteger();
     public final java.util.Set<Integer> closedPulls = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Si vrai, un check conclu ne peut plus repasser « en cours ». */
+    public volatile boolean refuseReopening;
     public volatile String pullAuthor = "carol";
     public final AtomicInteger tokenCalls = new AtomicInteger();
     public volatile String expiresAt = "2099-01-01T00:00:00Z";
@@ -161,6 +163,18 @@ public class FakeGitHub implements AutoCloseable {
             respond(ex, 200, MAPPER.createObjectNode().put("id", 900 + reviews.size()), null);
             return;
         }
+        if (path.matches("/repos/.+/commits/[^/]+/check-runs") && method.equals("GET")) {
+            String wanted = path.replaceFirst(".*/commits/([^/]+)/check-runs", "$1");
+            ArrayNode found = MAPPER.createArrayNode();
+            for (int i = checkRuns.size() - 1; i >= 0 && found.isEmpty(); i--) {
+                if (checkRuns.get(i).path("head_sha").asText().equals(wanted)
+                        && query.contains("check_name=" + checkRuns.get(i).path("name").asText())) {
+                    found.addObject().put("id", 701 + i);
+                }
+            }
+            respond(ex, 200, MAPPER.createObjectNode().put("total_count", found.size()).set("check_runs", found), null);
+            return;
+        }
         if (path.matches("/repos/.+/check-runs") && method.equals("POST")) {
             checkRuns.add(body);
             if (body.has("conclusion")) {
@@ -177,9 +191,18 @@ public class FakeGitHub implements AutoCloseable {
                 return;
             }
             if (index >= 0 && index < checkRuns.size()) {
-                ((ObjectNode) checkRuns.get(index)).setAll((ObjectNode) body); // même objet : état courant du check
-                conclusions.add(body.path("conclusion").asText());
-                respond(ex, 200, MAPPER.createObjectNode().put("id", 701 + index), null);
+                ObjectNode run = (ObjectNode) checkRuns.get(index); // même objet : état courant du check
+                if (body.has("conclusion")) {
+                    conclusions.add(body.path("conclusion").asText());
+                } else if (refuseReopening) {
+                    respond(ex, 200, MAPPER.createObjectNode().put("id", 701 + index).put("status", "completed"), null);
+                    return;
+                } else {
+                    run.remove("conclusion");
+                }
+                run.setAll((ObjectNode) body);
+                respond(ex, 200, MAPPER.createObjectNode().put("id", 701 + index)
+                        .put("status", body.path("status").asText()), null);
                 return;
             }
         }

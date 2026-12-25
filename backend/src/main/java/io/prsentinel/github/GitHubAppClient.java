@@ -12,9 +12,11 @@ import io.prsentinel.diff.PullRequestDiff;
 import io.prsentinel.diff.UnifiedDiffParser;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.security.interfaces.RSAPrivateKey;
 import java.time.Clock;
 import java.time.Duration;
@@ -243,13 +245,37 @@ public class GitHubAppClient {
         return concludeCheckRun(token, repo, null, name, headSha, conclusion, title, summary, null);
     }
 
-    /** Check « en cours », visible sur la PR dès le début de l'analyse. */
+    /**
+     * Dernier check de ce nom publié par l'app sur ce commit. On le met à jour au lieu d'en empiler un second : GitHub
+     * regroupe tous les checks d'une app sur un commit, et un ancien échec pourrait y masquer le nouveau résultat.
+     */
+    public Optional<Long> latestCheckRun(String token, String repo, String name, String headSha) {
+        JsonNode runs = send("GET", "/repos/" + repo + "/commits/" + headSha + "/check-runs?filter=latest&per_page=1&app_id="
+                + appId + "&check_name=" + URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20"), token, null).json();
+        JsonNode id = runs.path("check_runs").path(0).path("id");
+        return id.isIntegralNumber() ? Optional.of(id.asLong()) : Optional.empty();
+    }
+
+    /** Check « en cours », visible sur la PR dès le début de l'analyse : celui du commit est repris s'il existe. */
     public long startCheckRun(String token, String repo, String name, String headSha, String title, String summary) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("name", name);
-        payload.put("head_sha", headSha);
         payload.put("status", "in_progress");
         payload.put("output", Map.of("title", title, "summary", summary));
+        Optional<Long> existing = latestCheckRun(token, repo, name, headSha);
+        if (existing.isPresent()) {
+            try {
+                JsonNode run = send("PATCH", "/repos/" + repo + "/check-runs/" + existing.get(), token, payload).json();
+                if ("in_progress".equals(run.path("status").asText())) {
+                    return existing.get();
+                }
+            } catch (GitHubException e) {
+                if (!e.isPermanent()) {
+                    throw e;
+                }
+            }
+        }
+        payload.put("head_sha", headSha); // aucun check, ou GitHub refuse de le rouvrir
         return send("POST", "/repos/" + repo + "/check-runs", token, payload).json().path("id").asLong();
     }
 
